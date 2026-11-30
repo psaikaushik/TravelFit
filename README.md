@@ -77,6 +77,28 @@ The command verifies the signed archive and exported IPA for HealthKit and Sign 
 
 The Verify TravelFit workflow also offers a manual `ios_device_archive` preflight on `release/fitness-recovery`. It compiles an unsigned iPhoneOS Release archive with a dummy Firebase configuration and checks the bundled JavaScript, version, and privacy manifests. Use the signed archive above for distribution.
 
+### Internal TestFlight on GitHub Actions
+
+In the GitHub repository settings, create the `travelfit-testflight` environment. Restrict deployment to the `release/testflight` branch and add the account owner as a required reviewer. Store the credentials below as environment secrets and variables.
+
+| Environment secret | Value |
+|---|---|
+| `APPLE_DISTRIBUTION_P12_B64` | Base64-encoded Apple Distribution certificate and private key exported as `.p12` |
+| `APPLE_DISTRIBUTION_P12_PASSWORD` | Password chosen when exporting the `.p12` |
+| `APPLE_APP_STORE_PROFILE_B64` | Base64-encoded App Store distribution profile for `com.travelfit.app` with HealthKit, background delivery, and Sign in with Apple enabled |
+| `TRAVELFIT_STAGING_FIREBASE_PLIST_B64` | Base64-encoded `GoogleService-Info.plist` from the isolated Firebase staging project |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | Contents of a dedicated App Store Connect team `.p8` key with the Developer role |
+
+| Environment variable | Value |
+|---|---|
+| `TRAVELFIT_STAGING_PROJECT_ID` | Project ID from the staging Firebase console |
+| `APP_STORE_CONNECT_KEY_ID` | Key ID from App Store Connect |
+| `APP_STORE_CONNECT_ISSUER_ID` | Issuer ID from App Store Connect |
+
+Run Verify TravelFit on `release/testflight` with an unused `ios_testflight_build_number` and approve the protected environment. The workflow uses an ephemeral signing keychain, checks the signed IPA, and uploads it to App Store Connect for processing. Its public logs show stage outcomes and its signed artifacts stay on the runner. Assign the processed build to the intended internal group in App Store Connect.
+
+[GitHub signing material setup](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications) · [Apple upload roles](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)
+
 | Customer flow | Expected behavior |
 |---|---|
 | Cold start, onboarding, welcome and privacy | Splash clears. Next and Skip reach Welcome. Privacy opens before sign-in and returns correctly. Check large text and VoiceOver on the smallest supported iPhone. |

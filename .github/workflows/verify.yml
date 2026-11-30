@@ -10,6 +10,10 @@ on:
         description: Preflight an unsigned iPhone Release archive
         type: boolean
         default: false
+      ios_testflight_build_number:
+        description: Unused iOS build number for internal TestFlight
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -241,7 +245,7 @@ jobs:
           path: ${{ runner.temp }}/travelfit-ios-attachments
           if-no-files-found: ignore
   ios-device-archive:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/fitness-recovery' && inputs.ios_device_archive
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/release/fitness-recovery' || github.ref == 'refs/heads/release/testflight') && inputs.ios_device_archive && inputs.ios_testflight_build_number == ''
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -334,3 +338,44 @@ jobs:
           runpy.run_path('scripts/verify-ios-release.py')['verify_privacy'](app)
           print(f'Verified unsigned TravelFit {version} ({sys.argv[2]}) iPhone archive and privacy manifests.')
           PY
+  ios-testflight:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/testflight' && !inputs.ios_device_archive && inputs.ios_testflight_build_number != ''
+    needs: app
+    environment: travelfit-testflight
+    concurrency:
+      group: travelfit-testflight
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm install --global npm@10.9.4
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      - name: Select Xcode 26
+        run: |
+          xcode=$(ruby -e 'puts Dir["/Applications/Xcode_26*.app"].max_by { |path| File.basename(path).scan(/\d+/).map(&:to_i) }')
+          test -n "$xcode"
+          sudo xcode-select --switch "$xcode/Contents/Developer"
+          xcodebuild -version
+      - name: Build and verify the signed staging IPA
+        env:
+          BUILD_NUMBER: ${{ inputs.ios_testflight_build_number }}
+          TRAVELFIT_STAGING_PROJECT_ID: ${{ vars.TRAVELFIT_STAGING_PROJECT_ID }}
+          TRAVELFIT_STAGING_FIREBASE_PLIST_B64: ${{ secrets.TRAVELFIT_STAGING_FIREBASE_PLIST_B64 }}
+          APPLE_DISTRIBUTION_P12_B64: ${{ secrets.APPLE_DISTRIBUTION_P12_B64 }}
+          APPLE_DISTRIBUTION_P12_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
+          APPLE_APP_STORE_PROFILE_B64: ${{ secrets.APPLE_APP_STORE_PROFILE_B64 }}
+        run: bash scripts/run-testflight-ci.sh archive "$BUILD_NUMBER"
+      - name: Upload the verified IPA to App Store Connect
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: bash scripts/run-testflight-ci.sh upload

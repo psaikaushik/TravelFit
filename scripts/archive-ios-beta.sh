@@ -18,7 +18,11 @@ python3 "$repository/scripts/verify-ios-release.py" \
 
 build_number="$1"
 revision=$(git -C "$repository" rev-parse HEAD)
-results=$(mktemp -d "${TMPDIR:-/tmp}/travelfit-ios-beta.XXXXXX")
+results=${TRAVELFIT_ARCHIVE_OUTPUT_DIR:-}
+if [[ -z "$results" ]]; then
+  results=$(mktemp -d "${TMPDIR:-/tmp}/travelfit-ios-beta.XXXXXX")
+fi
+results=$(cd "$results" && pwd -P)
 work=$(mktemp -d "${TMPDIR:-/tmp}/travelfit-archive-work.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/checkout"
@@ -37,6 +41,20 @@ export RCT_NO_LAUNCH_PACKAGER=1
 npm ci --engine-strict
 bundle check || bundle install
 (cd ios && bundle exec pod install --deployment)
+profile=${TRAVELFIT_PROVISIONING_PROFILE_UUID:-}
+if [[ -n "$profile" ]]; then
+  bundle exec ruby -rxcodeproj - "$profile" <<'RUBY'
+project = Xcodeproj::Project.open('ios/TravelFit.xcodeproj')
+target = project.targets.find { |item| item.name == 'TravelFit' }
+release = target.build_configurations.find { |item| item.name == 'Release' }
+release.build_settings.merge!(
+  'CODE_SIGN_STYLE' => 'Manual',
+  'CODE_SIGN_IDENTITY' => 'Apple Distribution',
+  'PROVISIONING_PROFILE_SPECIFIER' => ARGV.fetch(0)
+)
+project.save
+RUBY
+fi
 
 archive="$results/TravelFit.xcarchive"
 xcodebuild archive \
@@ -49,16 +67,23 @@ xcodebuild archive \
   CURRENT_PROJECT_VERSION="$build_number" | tee "$results/archive.log"
 python3 scripts/verify-ios-release.py --staging-project "$TRAVELFIT_STAGING_PROJECT_ID" "$archive"
 
-python3 - "$work/export-options.plist" <<'PY'
+python3 - "$work/export-options.plist" "$profile" <<'PY'
 import plistlib
 import sys
 
+options = {
+    'method': 'app-store-connect',
+    'destination': 'export',
+    'manageAppVersionAndBuildNumber': False,
+}
+if sys.argv[2]:
+    options.update(
+        signingStyle='manual',
+        signingCertificate='Apple Distribution',
+        provisioningProfiles={'com.travelfit.app': sys.argv[2]},
+    )
 with open(sys.argv[1], 'wb') as file:
-    plistlib.dump({
-        'method': 'app-store-connect',
-        'destination': 'export',
-        'manageAppVersionAndBuildNumber': False,
-    }, file)
+    plistlib.dump(options, file)
 PY
 
 xcodebuild -exportArchive \
