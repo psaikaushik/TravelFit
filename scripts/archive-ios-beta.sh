@@ -50,6 +50,7 @@ release = target.build_configurations.find { |item| item.name == 'Release' }
 release.build_settings.merge!(
   'CODE_SIGN_STYLE' => 'Manual',
   'CODE_SIGN_IDENTITY' => 'Apple Distribution',
+  'CODE_SIGN_IDENTITY[sdk=iphoneos*]' => 'Apple Distribution',
   'PROVISIONING_PROFILE_SPECIFIER' => ARGV.fetch(0)
 )
 project.save
