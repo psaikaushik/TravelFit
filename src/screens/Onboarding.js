@@ -1,10 +1,11 @@
-import React, { useState, useRef, useCallback } from 'react'
+import React, { useState, useRef, useCallback, useMemo } from 'react'
 import {
   SafeAreaView,
   Pressable,
   StatusBar,
-  FlatList,
-  useWindowDimensions,
+  PanResponder,
+  ScrollView,
+  View,
   StyleSheet,
   Text
 } from 'react-native'
@@ -27,8 +28,7 @@ const steps = [
 
 const Onboarding = () => {
   const [currentIndex, setCurrentIndex] = useState(0)
-  const flatListRef = useRef(null)
-  const { width } = useWindowDimensions()
+  const page = steps[currentIndex]
   const { reset } = useNavigation()
   const leaving = useRef(false)
 
@@ -41,45 +41,20 @@ const Onboarding = () => {
     reset({ index: 0, routes: [{ name: 'Welcome' }] })
   }, [reset])
 
-  const handleNext = useCallback(() => {
-    if (currentIndex < steps.length - 1) {
-      flatListRef.current?.scrollToIndex({
-        index: currentIndex + 1,
-        animated: true
-      })
-    } else {
-      completeOnboarding()
+  // A button press must not depend on a later scroll/viewability event.
+  const handleNext = () => {
+    if (currentIndex < steps.length - 1) setCurrentIndex(currentIndex + 1)
+    else completeOnboarding()
+  }
+
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dx) > 15 && Math.abs(dx) > Math.abs(dy) * 2,
+    onPanResponderRelease: (_, { dx }) => {
+      if (Math.abs(dx) < 40) return
+      setCurrentIndex((index) => Math.min(steps.length - 1, Math.max(0, index + (dx < 0 ? 1 : -1))))
     }
-  }, [currentIndex, completeOnboarding])
+  }), [])
 
-  const onViewableItemsChanged = useRef(({ viewableItems }) => {
-    if (viewableItems.length > 0) {
-      setCurrentIndex(viewableItems[0].index)
-    }
-  }).current
-
-  const viewabilityConfig = useRef({
-    viewAreaCoveragePercentThreshold: 50
-  }).current
-
-  const renderStep = useCallback(
-    ({ item }) => (
-      <Flex
-        width={width}
-        flex={1}
-        alignItems="center"
-        justifyContent="center"
-        px={8}
-      >
-        <Text style={styles.icon} accessible={false}>{item.icon}</Text>
-        <Text style={styles.title} accessibilityRole="header">{item.title}</Text>
-        <Text style={styles.description}>{item.description}</Text>
-      </Flex>
-    ),
-    [width]
-  )
-
-  const keyExtractor = useCallback((_, index) => index.toString(), [])
   const nextLabel = currentIndex === steps.length - 1 ? 'Get Started' : 'Next'
 
   return (
@@ -99,24 +74,13 @@ const Onboarding = () => {
         </Pressable>
       </Flex>
 
-      <FlatList
-        ref={flatListRef}
-        data={steps}
-        renderItem={renderStep}
-        keyExtractor={keyExtractor}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        bounces={false}
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={viewabilityConfig}
-        getItemLayout={(_, index) => ({
-          length: width,
-          offset: width * index,
-          index
-        })}
-        style={styles.flatList}
-      />
+      <View style={styles.container} {...swipe.panHandlers}>
+        <ScrollView key={currentIndex} contentContainerStyle={styles.page} bounces={false}>
+          <Text style={styles.icon} accessible={false}>{page.icon}</Text>
+          <Text style={styles.title} accessibilityRole="header" accessibilityLiveRegion="polite">{page.title}</Text>
+          <Text style={styles.description}>{page.description}</Text>
+        </ScrollView>
+      </View>
 
       <Box alignItems="center" mb={4}>
         <Flex direction="row" justifyContent="center" mb={6}>
@@ -151,8 +115,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#1A2225'
   },
-  flatList: {
-    flex: 1
+  page: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 28
   },
   skipButton: {
     minWidth: 64,

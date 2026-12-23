@@ -246,6 +246,7 @@ final class TravelFitUITests: XCTestCase {
         let result = XCTWaiter.wait(for: [expectation], timeout: 60)
         if result != .completed { attach("Screen at app startup") }
         XCTAssertEqual(result, .completed, "TravelFit did not show onboarding-or-welcome")
+        if showBothPages { XCTAssertTrue(skip.exists, "The fresh simulator must exercise both intro pages") }
         if skip.exists {
             attach("Onboarding")
             if showBothPages {
@@ -379,8 +380,8 @@ final class TravelFitUITests: XCTestCase {
         tap("notifications-master")
 
         #if targetEnvironment(simulator)
-        // A fresh simulator prompts via SpringBoard. A repeated run can already
-        // have a denial saved, in which case iOS returns without a prompt.
+        // Verify the system prompt itself on the fresh simulator. A Settings
+        // link alone could also mean that authorization was never requested.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let deny = NSPredicate(format: "label BEGINSWITH[c] 'Don' AND label CONTAINS[c] 'Allow'")
         let systemButton = springboard.alerts.buttons.matching(deny).firstMatch
@@ -388,7 +389,8 @@ final class TravelFitUITests: XCTestCase {
             systemButton.tap()
         } else {
             let appButton = app.alerts.buttons.matching(deny).firstMatch
-            if appButton.exists { appButton.tap() }
+            XCTAssertTrue(appButton.waitForExistence(timeout: timeout), "Missing notification permission alert")
+            appButton.tap()
         }
         #endif
         assertVisible("notifications-system-settings")
