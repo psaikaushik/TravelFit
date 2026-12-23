@@ -1,13 +1,14 @@
 import React, { useState, useRef, useCallback } from 'react'
 import {
   SafeAreaView,
+  Pressable,
   StatusBar,
   FlatList,
   useWindowDimensions,
   StyleSheet,
   Text
 } from 'react-native'
-import { Flex, Pressable, Box } from 'native-base'
+import { Flex, Box } from 'native-base'
 import { useNavigation } from '@react-navigation/native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 
@@ -28,16 +29,17 @@ const Onboarding = () => {
   const [currentIndex, setCurrentIndex] = useState(0)
   const flatListRef = useRef(null)
   const { width } = useWindowDimensions()
-  const { navigate } = useNavigation()
+  const { reset } = useNavigation()
+  const leaving = useRef(false)
 
-  const completeOnboarding = useCallback(async () => {
-    try {
-      await AsyncStorage.setItem('onboarding_completed', 'true')
-    } catch (error) {
-      console.log('Error saving onboarding status:', error)
-    }
-    navigate('Welcome')
-  }, [navigate])
+  const completeOnboarding = useCallback(() => {
+    if (leaving.current) return
+    leaving.current = true
+    // A slow or unavailable store may cause a repeat intro on the next
+    // launch. It must never prevent a walker from reaching sign-in.
+    void AsyncStorage.setItem('onboarding_completed', 'true').catch(() => {})
+    reset({ index: 0, routes: [{ name: 'Welcome' }] })
+  }, [reset])
 
   const handleNext = useCallback(() => {
     if (currentIndex < steps.length - 1) {
@@ -84,11 +86,11 @@ const Onboarding = () => {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#1A2225" />
 
-      <Flex direction="row" justifyContent="flex-end" px={5} pt={3}>
+      <Flex direction="row" justifyContent="flex-end" px={3}>
         <Pressable
+          style={styles.skipButton}
           onPress={completeOnboarding}
           onAccessibilityTap={completeOnboarding}
-          hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Skip"
           testID="onboarding-skip"
@@ -151,6 +153,12 @@ const styles = StyleSheet.create({
   },
   flatList: {
     flex: 1
+  },
+  skipButton: {
+    minWidth: 64,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   skipText: {
     color: '#FFFFFF',

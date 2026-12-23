@@ -18,7 +18,10 @@ RCT_EXPORT_MODULE()
 
 - (NSDictionary *)constantsToExport
 {
-  return @{@"isSimulator": @YES};
+  return @{
+    @"isSimulator": @YES,
+    @"repeatIntro": @([NSProcessInfo.processInfo.environment[@"TRAVELFIT_REPEAT_INTRO"] isEqualToString:@"1"])
+  };
 }
 
 RCT_EXPORT_METHOD(postStepCountUpdate)

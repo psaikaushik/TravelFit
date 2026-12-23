@@ -216,6 +216,22 @@ final class TravelFitUITests: XCTestCase {
             deleteCurrentAccount()
             attach("Welcome after account deletion")
         }
+        #if targetEnvironment(simulator)
+        XCTContext.runActivity(named: "Skip onboarding and retain that choice") { _ in
+            app.terminate()
+            app.launchEnvironment["TRAVELFIT_REPEAT_INTRO"] = "1"
+            app.launch()
+            assertVisible("onboarding-skip", waiting: 60)
+            tap("onboarding-skip")
+            assertVisible("welcome-sign-up")
+            attach("Welcome after skipping onboarding")
+            app.terminate()
+            app.launchEnvironment.removeValue(forKey: "TRAVELFIT_REPEAT_INTRO")
+            app.launch()
+            assertVisible("welcome-sign-up", waiting: 60)
+            XCTAssertFalse(element("onboarding-skip").exists)
+        }
+        #endif
     }
 
     private func emailForTestAccount(domain: String) -> String {
@@ -239,7 +255,7 @@ final class TravelFitUITests: XCTestCase {
                 attach("Onboarding landmark preview")
                 tap("onboarding-next")
             } else {
-                skip.tap()
+                tap("onboarding-skip")
             }
         }
         assertVisible("welcome-sign-up")
