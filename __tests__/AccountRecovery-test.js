@@ -71,10 +71,33 @@ test('relaunch after Firebase already deleted the user completes only local clea
   expect(deleteAccount).not.toHaveBeenCalled()
 })
 
-test('an expired session prompts sign-in without interpreting token expiry as deletion', async () => {
-  user.reload.mockRejectedValue({ code: 'auth/user-token-expired' })
+test.each(['auth/user-token-expired', 'auth/invalid-user-token'])('%s clears signed-out alerts without deleting local trips', async (code) => {
+  user.reload.mockRejectedValue({ code })
   await expect(getInitialRoute(user)).resolves.toBe('Welcome')
   expect(mockSignOut).toHaveBeenCalledTimes(1)
+  expect(clearNotifications).toHaveBeenCalledTimes(1)
+  expect(mockSignOut.mock.invocationCallOrder[0]).toBeLessThan(clearNotifications.mock.invocationCallOrder[0])
+  expect(deleteAccount).not.toHaveBeenCalled()
+  expect(clearLocalAccountData).not.toHaveBeenCalled()
+})
+
+test('a native alert cleanup failure cannot strand an expired session at startup', async () => {
+  user.reload.mockRejectedValue({ code: 'auth/user-token-expired' })
+  clearNotifications.mockImplementation(() => { throw new Error('Native notifications unavailable') })
+  await expect(getInitialRoute(user)).resolves.toBe('Welcome')
+  expect(Alert.alert).toHaveBeenCalledWith('Signed out', expect.stringContaining('Notification Center'))
+  expect(deleteAccount).not.toHaveBeenCalled()
+  expect(clearLocalAccountData).not.toHaveBeenCalled()
+})
+
+test('a token error after the current account changes leaves replacement alerts alone', async () => {
+  user.reload.mockImplementation(async () => {
+    getCurrentAccountId.mockReturnValue('replacement')
+    throw Object.assign(new Error('Expired session'), { code: 'auth/invalid-user-token' })
+  })
+  await expect(getInitialRoute(user)).resolves.toBeNull()
+  expect(mockSignOut).not.toHaveBeenCalled()
+  expect(clearNotifications).not.toHaveBeenCalled()
   expect(deleteAccount).not.toHaveBeenCalled()
   expect(clearLocalAccountData).not.toHaveBeenCalled()
 })

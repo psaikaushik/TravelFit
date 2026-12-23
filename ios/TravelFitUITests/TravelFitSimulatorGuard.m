@@ -20,4 +20,13 @@ RCT_EXPORT_MODULE()
 {
   return @{@"isSimulator": @YES};
 }
+
+RCT_EXPORT_METHOD(postStepCountUpdate)
+{
+  // Match the native notification emitted by the pinned HealthKit observer.
+  // Only the app's real AppleHealthKit listener can send it back to JavaScript.
+  [[NSNotificationCenter defaultCenter] postNotificationName:@"healthKit:StepCount:new"
+                                                      object:nil
+                                                    userInfo:@{@"travelFitFixtureSteps": @1500}];
+}
 @end

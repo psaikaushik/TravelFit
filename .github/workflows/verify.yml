@@ -33,6 +33,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: python3 scripts/test-ios-release.py
+      - run: python3 scripts/test-staging-config.py
       - run: npm test -- --runInBand
       - name: Build production JavaScript bundle
         run: |
@@ -58,7 +59,7 @@ jobs:
       github.ref == 'refs/heads/release/testflight' ||
       github.ref == 'refs/heads/master' ||
       (github.ref == 'refs/heads/release/fitness-recovery' && !inputs.ios_device_archive)
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 75
     env:
       RCT_NO_LAUNCH_PACKAGER: "1"
@@ -103,8 +104,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ios/Pods
-          key: travelfit-installed-pods-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'Gemfile.lock', 'ios/Podfile.lock', 'ios/TravelFit.xcodeproj/project.pbxproj') }}
-          restore-keys: travelfit-installed-pods-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
+          key: travelfit-installed-pods-macos26-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'Gemfile.lock', 'ios/Podfile.lock', 'ios/TravelFit.xcodeproj/project.pbxproj') }}
+          restore-keys: travelfit-installed-pods-macos26-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
       - name: Install locked iOS dependencies
         working-directory: ios
         run: bundle exec pod install --deployment
@@ -137,8 +138,8 @@ jobs:
           path: |
             ${{ runner.temp }}/travelfit-derived-data/Build
             ${{ runner.temp }}/travelfit-derived-data/ModuleCache.noindex
-          key: travelfit-native-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'ios/Podfile.lock') }}-${{ github.sha }}
-          restore-keys: travelfit-native-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'ios/Podfile.lock') }}-
+          key: travelfit-native-macos26-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'ios/Podfile.lock') }}-${{ github.sha }}
+          restore-keys: travelfit-native-macos26-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'ios/Podfile.lock') }}-
       - name: Build the Release app with Xcode simulator keychain entitlements
         id: simulator-build
         timeout-minutes: 30
@@ -250,11 +251,12 @@ jobs:
           if-no-files-found: ignore
   ios-device-archive:
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/release/testflight') ||
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/release/testflight' || github.ref == 'refs/heads/master')) ||
       (github.event_name == 'workflow_dispatch' && inputs.ios_device_archive &&
        inputs.ios_testflight_build_number == '' &&
        (github.ref == 'refs/heads/release/fitness-recovery' || github.ref == 'refs/heads/release/testflight'))
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       RCT_NO_LAUNCH_PACKAGER: '1'
@@ -354,7 +356,7 @@ jobs:
     environment: travelfit-testflight
     concurrency:
       group: travelfit-testflight
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

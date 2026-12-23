@@ -37,6 +37,16 @@ export const finishPendingAccountDeletion = async (uid) => {
   return true
 }
 
+const clearSignedOutAlerts = () => {
+  if (Platform.OS !== 'ios') return true
+  try {
+    clearNotifications()
+    return true
+  } catch {
+    return false
+  }
+}
+
 const finishLocalDeletion = async (uid) => {
   let localCleared = true
   try {
@@ -46,13 +56,7 @@ const finishLocalDeletion = async (uid) => {
   }
   if (getCurrentAccountId() === uid) await auth().signOut()
   if (!getCurrentAccountId()) {
-    if (Platform.OS === 'ios') {
-      try {
-        clearNotifications()
-      } catch {
-        localCleared = false
-      }
-    }
+    if (!clearSignedOutAlerts()) localCleared = false
     Alert.alert('Account deleted', localCleared
       ? 'TravelFit finished deleting your account.'
       : 'TravelFit deleted your account. Removing the app clears any remaining local data.')
@@ -108,7 +112,11 @@ export const getInitialRoute = async (user) => {
       }
       if (error.code === 'auth/user-token-expired' || error.code === 'auth/invalid-user-token') {
         if (getCurrentAccountId() === uid) await auth().signOut()
-        return getCurrentAccountId() ? null : 'Welcome'
+        if (getCurrentAccountId()) return null
+        if (!clearSignedOutAlerts()) {
+          Alert.alert('Signed out', 'Some TravelFit alerts may remain in Notification Center.')
+        }
+        return 'Welcome'
       }
       throw error
     }

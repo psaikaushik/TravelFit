@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import plistlib
 import runpy
+import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 release = runpy.run_path(str(ROOT / "scripts/verify-ios-release.py"))
@@ -69,6 +71,50 @@ class ReleaseChecks(unittest.TestCase):
         }.items():
             with self.subTest(key=key), self.assertRaises(ValueError):
                 release["verify_entitlements"]({**self.entitlements, key: value}, distribution=True)
+
+    def test_production_cannot_be_selected_as_staging(self):
+        project = release["PRODUCTION_PROJECT"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "fixture.plist"
+            path.write_bytes(plistlib.dumps({
+                "PROJECT_ID": project,
+                "BUNDLE_ID": release["BUNDLE_ID"],
+                "PLIST_VERSION": "1",
+                "API_KEY": "AIza" + "1" * 35,
+                "GOOGLE_APP_ID": "1:123456:ios:abcdef",
+                "DATABASE_URL": f"https://{project}.firebaseio.com",
+            }))
+            release["verify_firebase_config"](path, project)
+            with self.assertRaises(ValueError):
+                release["verify_staging_config"](path, project)
+            with self.assertRaises(ValueError):
+                release["verify_staging_config"](path, "travelfit-staging")
+
+    def test_store_contact(self):
+        verify = release["verify_store_contact"]
+        contact = {"email": "support@walk.testsite.dev", "privacyURL": "https://walk.testsite.dev/privacy"}
+        verify(contact)
+        for invalid in ({}, {"email": None}, {"email": "x@example.com"},
+                        {"privacyURL": "http://walk.testsite.dev"}, {"privacyURL": None}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                verify({**contact, **invalid} if invalid else {})
+
+    def test_required_checks_for_local_distribution(self):
+        verify = runpy.run_path(str(ROOT / "scripts/check-release-run.py"))["verify_run"]
+        sha = "c" * 40
+        run = {"id": 1, "head_sha": sha, "event": "push",
+               "head_branch": "release/testflight", "conclusion": "success"}
+        jobs = [{"name": name, "conclusion": "success"}
+                for name in ("app", "ios-simulator", "ios-device-archive")]
+        def fetch(path):
+            return {"jobs": jobs} if path.endswith("/jobs") else {"workflow_runs": [run]}
+        with patch.dict(verify.__globals__, {"get": fetch}):
+            verify(sha)
+            with self.assertRaises(ValueError):
+                verify("d" * 40)
+            jobs[1]["conclusion"] = "skipped"
+            with self.assertRaises(ValueError):
+                verify(sha)
 
     def test_personal_device_is_separate_from_distribution(self):
         self.entitlements["get-task-allow"] = True

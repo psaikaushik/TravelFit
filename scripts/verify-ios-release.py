@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify a staging Firebase plist or a signed TravelFit beta build."""
+"""Check the Firebase configuration and signature for a TravelFit iOS build."""
 
 import argparse
 import base64
@@ -12,6 +12,7 @@ import sys
 from urllib.parse import urlsplit
 from xml.parsers.expat import ExpatError
 
+PRODUCTION_PROJECT = "travelfit-app"
 TEAM_ID = "U3V8PCW5Q3"
 BUNDLE_ID = "com.travelfit.app"
 PRIVACY_KEYS = {
@@ -38,11 +39,29 @@ def read_plist(path):
 def verify_staging_config(path, expected_project):
     if (
         not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", expected_project)
-        or expected_project == "travelfit-app"
+        or expected_project == PRODUCTION_PROJECT
+        or {"prod", "production", "live"}.intersection(expected_project.split("-"))
         or expected_project.startswith("demo-")
     ):
         raise ValueError("Specify the authorized non-production Firebase staging project.")
 
+    verify_firebase_config(path, expected_project)
+
+
+def verify_store_contact(contact):
+    if not isinstance(contact, dict):
+        raise ValueError("Missing public support details.")
+    email = contact.get("email") or ""
+    url = urlsplit(contact.get("privacyURL") or "")
+    if (not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", email)
+            or url.scheme != "https" or not url.hostname or "." not in url.hostname
+            or url.username is not None or url.password is not None
+            or any(host.lower().rstrip(".").endswith((".test", ".invalid", ".example", "example.com", "example.org", "example.net"))
+                   for host in (email.split("@")[-1], url.hostname))):
+        raise ValueError("Set the monitored email and public HTTPS privacy URL in src/config/support.json.")
+
+
+def verify_firebase_config(path, expected_project):
     config = read_plist(path)
     if (
         not isinstance(config, dict)
@@ -50,7 +69,7 @@ def verify_staging_config(path, expected_project):
         or config.get("BUNDLE_ID") != BUNDLE_ID
         or config.get("PLIST_VERSION") != "1"
     ):
-        raise ValueError("Use the downloaded Firebase iOS plist for the authorized staging project.")
+        raise ValueError("Use the downloaded Firebase iOS plist for the authorized project.")
 
     api_key = config.get("API_KEY")
     app_id = config.get("GOOGLE_APP_ID")
@@ -70,7 +89,7 @@ def verify_staging_config(path, expected_project):
         url = urlsplit(database_url)
         host = url.hostname or ""
     except ValueError:
-        raise ValueError("Use the HTTPS default Realtime Database URL for the staging project.") from None
+        raise ValueError("Use the HTTPS default Realtime Database URL for the selected project.") from None
     default_db = re.escape(expected_project + "-default-rtdb")
     matches_project = host in {
         f"{expected_project}.firebaseio.com",
@@ -84,7 +103,7 @@ def verify_staging_config(path, expected_project):
         or url.query
         or url.fragment
     ):
-        raise ValueError("Use the HTTPS default Realtime Database URL for the staging project.")
+        raise ValueError("Use the HTTPS default Realtime Database URL for the selected project.")
 
 
 def verify_collection_settings(info):
@@ -149,7 +168,7 @@ def verify_privacy(app):
         verify_manifest(manifest)
 
 
-def verify_signed_app(app, staging_project, distribution=False):
+def verify_signed_app(app, distribution=False):
     info = read_plist(app / "Info.plist")
     if not isinstance(info, dict) or info.get("CFBundleIdentifier") != BUNDLE_ID:
         raise ValueError("The application bundle identifier does not match TravelFit.")
@@ -162,24 +181,31 @@ def verify_signed_app(app, staging_project, distribution=False):
     verify_entitlements(plistlib.loads(signed_entitlements), distribution)
     verify_collection_settings(info)
     verify_privacy(app)
-    verify_staging_config(app / "GoogleService-Info.plist", staging_project)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--staging-project", required=True, help="Authorized Firebase staging project ID")
+    channel = parser.add_mutually_exclusive_group(required=True)
+    channel.add_argument("--staging-project", help="Authorized Firebase staging project ID")
+    channel.add_argument("--app-store", action="store_true", help="Require the pinned production project and public support details")
     parser.add_argument("--distribution", action="store_true", help="Require an App Store distribution signature")
     artifact = parser.add_mutually_exclusive_group(required=True)
     artifact.add_argument("--firebase-config", type=Path, help="Path to a pre-build Firebase plist")
     artifact.add_argument("target", nargs="?", type=Path, help="Path to a signed .app or .xcarchive")
     args = parser.parse_args()
     try:
-        if args.firebase_config:
-            verify_staging_config(args.firebase_config, args.staging_project)
-            print("TravelFit Firebase staging configuration verified.")
+        app = None if args.firebase_config else app_path(args.target)
+        config = args.firebase_config or app / "GoogleService-Info.plist"
+        if args.app_store:
+            contact = Path(__file__).resolve().parent.parent / "src/config/support.json"
+            verify_store_contact(json.loads(contact.read_text()))
+            verify_firebase_config(config, PRODUCTION_PROJECT)
         else:
-            verify_signed_app(app_path(args.target), args.staging_project, args.distribution)
-            print("TravelFit signature, capabilities, privacy manifests, and bundled staging configuration verified.")
+            verify_staging_config(config, args.staging_project)
+        if app:
+            verify_signed_app(app, args.distribution)
+            print("TravelFit signature, capabilities and privacy manifests verified.")
+        print("TravelFit Firebase configuration verified.")
     except (OSError, ValueError, plistlib.InvalidFileException, ExpatError, subprocess.CalledProcessError) as error:
         print(f"TravelFit release verification failed: {error}", file=sys.stderr)
         return 1

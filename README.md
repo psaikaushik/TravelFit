@@ -13,7 +13,7 @@ npm test -- --runInBand
 npm run bundle:ios -- --bundle-output /tmp/travelfit.jsbundle --assets-dest /tmp/travelfit-assets
 ```
 
-The GitHub Actions run on `release/fitness-recovery` also builds the Release app for an iOS 26 simulator. Xcode embeds a simulator keychain group so Firebase Auth can store demo sessions. XCUITest drives two demo accounts through signup, Apple Health Skip and reconnect, route selection and completion, trip history, relaunch, and account deletion. The CI checkout uses local Firebase emulators and a Health fixture that supplies 1,200 steps on connection and 20,000 steps after the app resumes. The distribution build uses the normal app entry point. Public workflow runs show XCTest counts and screenshots. Private workflow runs can also retain full result bundles and diagnostic attachments.
+Pushes to `release/testflight` and `master` build the Release app for an iOS 26 simulator. Xcode embeds a simulator keychain group so Firebase Auth can store demo sessions. XCUITest drives two demo accounts through signup, Apple Health Skip and reconnect, route selection and completion, trip history, relaunch, and account deletion. The CI checkout uses local Firebase emulators and a Health fixture that supplies 1,200 steps on connection, 1,500 after a simulated native step notification reaches JavaScript and 20,000 after the app resumes. The distribution build uses the normal app entry point. Public workflow runs show XCTest counts and screenshots. Private workflow runs can also retain full result bundles and diagnostic attachments.
 
 To run that same check directly on a Mac, use Xcode 26 with the iOS 26 simulator runtime, the repository's Node and Ruby versions, Bundler, and Java 21. Apple silicon requires Rosetta and a universal iOS simulator runtime that exposes an `x86_64` destination in Xcode.
 
@@ -75,7 +75,29 @@ TRAVELFIT_STAGING_PROJECT_ID=your-staging-project bash scripts/archive-ios-beta.
 
 The command verifies the signed archive and exported IPA for HealthKit and Sign in with Apple, privacy manifests, the requested build number, and the bundled staging configuration. It saves both files and Xcode logs locally. Validate the archive in Xcode Organizer and upload it from Organizer, or deliver the verified IPA with Transporter. Assign the processed build to the internal TestFlight group in App Store Connect. Internal testers can install it over Wi-Fi.
 
-The Verify TravelFit workflow also offers a manual `ios_device_archive` preflight on `release/fitness-recovery`. It compiles an unsigned iPhoneOS Release archive with a dummy Firebase configuration and checks the bundled JavaScript, version, and privacy manifests. Use the signed archive above for distribution.
+The Verify TravelFit workflow runs the unsigned iPhone preflight on every push to `release/testflight` and `master`. A manual run can also request `ios_device_archive` on either release branch. It compiles an unsigned iPhoneOS Release archive with a dummy Firebase configuration and checks the bundled JavaScript, version, and privacy manifests. Use the signed archive above for distribution.
+
+### Internal TestFlight using the Mac’s Xcode account
+
+This path needs no USB pairing, exported Apple keys or GitHub signing environment. Use a Mac with the TravelFit team signed into Xcode and the pinned build tools. Sign the Firebase CLI into the isolated staging project if the local plist is absent. After the simulator and unsigned iPhone archive pass on the same commit, an authorized release operator can run
+
+```sh
+TRAVELFIT_STAGING_PROJECT_ID=your-staging-project bash scripts/archive-ios.sh internal-upload BUILD_NUMBER
+```
+
+The script can obtain the missing staging plist from the registered iOS app. It refuses to replace an existing file. Xcode can update provisioning profiles during this explicit upload. The script verifies a local export, then asks Xcode to upload the same archive with internal testing only enabled. Confirm Apple processing and the intended internal testing group in App Store Connect before calling the build available. The Mac can run the existing archive-only command above without uploading.
+
+### App Store export
+
+Keep staging builds internal. Public distribution requires the production project, a monitored contact and a published policy. The [beta privacy notice](PRIVACY.md) uses TestFlight for feedback. Update both the public notice and `src/config/support.json` with the approved contact and policy URL before the release commit. Confirm the URL is reachable without authentication. The automated check validates their formats only.
+
+Verify production rules, authentication providers, deletion and billing history before using the approved production Firebase plist in the ignored `ios/GoogleService-Info.production.plist`. The production project is pinned to `travelfit-app`. With distribution signing available on the Mac, run
+
+```sh
+bash scripts/archive-ios.sh app-store BUILD_NUMBER
+```
+
+This command checks the GitHub results for committed HEAD, builds a separate archive, verifies the distribution IPA and stops before upload. Normal development builds and the TestFlight workflow reject the production project. Review the archive and App Store privacy details before submitting.
 
 ### Internal TestFlight on GitHub Actions
 

@@ -1,7 +1,8 @@
 import React from 'react'
-import { SafeAreaView, StatusBar, ScrollView } from 'react-native'
+import { Alert, Linking, SafeAreaView, StatusBar, ScrollView } from 'react-native'
 import { Container, Text, Button, VStack, Pressable, Flex } from 'native-base'
 import { useNavigation } from '@react-navigation/native'
+import support from '../config/support.json'
 import BackSVG from '../assets/icons/back.svg'
 
 const PrivacyPolicy = () => {
@@ -69,9 +70,21 @@ const PrivacyPolicy = () => {
                 Contact
               </Text>
               <Text fontSize="14px" color="gray.700" lineHeight="22px">
-                Use Send Beta Feedback in TestFlight for privacy questions about this beta.
+                {support.email
+                  ? `For account or privacy questions, email ${support.email}. `
+                  : 'For account or privacy questions, use Send Beta Feedback in TestFlight. '}
                 Please leave out passwords and health information.
               </Text>
+              {!!support.privacyURL && (
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() => Linking.openURL(support.privacyURL).catch(() => {
+                    Alert.alert('Open the privacy policy in your browser', support.privacyURL)
+                  })}
+                >
+                  <Text color="primary.700" underline>Read the privacy policy online</Text>
+                </Pressable>
+              )}
             </VStack>
 
             <Button

@@ -69,7 +69,7 @@ final class TravelFitUITests: XCTestCase {
         }
 
         if useHealthFixture {
-            XCTContext.runActivity(named: "Connect Health, then resume with additional simulated steps") { _ in
+            XCTContext.runActivity(named: "Connect Health and receive a foreground native step event") { _ in
                 tap("trip-map-connect-health")
                 tap("health-connect")
                 assertMap(title: "Golden Gate Waterfront")
@@ -77,6 +77,17 @@ final class TravelFitUITests: XCTestCase {
                 assertMapStepCount("1200")
                 attach("Partial route progress with simulated steps")
 
+                tap("trip-map-routes")
+                assertVisible("Choose a virtual route")
+                tap("routes-back")
+                assertMap(title: "Golden Gate Waterfront")
+                assertMapStepCount("1500")
+                waitForLabel("trip-map-status", "Steps synced")
+                XCTAssertEqual(app.state, .runningForeground)
+                attach("Foreground update through the native step observer")
+            }
+
+            XCTContext.runActivity(named: "Resume with additional simulated steps and inspect completed route") { _ in
                 XCUIDevice.shared.press(.home)
                 let inBackground = NSPredicate { _, _ in
                     self.app.state == .runningBackground || self.app.state == .runningBackgroundSuspended
@@ -234,9 +245,15 @@ final class TravelFitUITests: XCTestCase {
     }
 
     private func assertMapStepCount(_ expected: String) {
-        let progress = assertVisible("trip-map-progress").label
-        let steps = progress.split(separator: "·").last.map { String($0.filter { $0.isNumber }) }
-        XCTAssertEqual(steps, expected, "Unexpected fixture step count: \(progress)")
+        let progress = assertVisible("trip-map-progress")
+        let matches = NSPredicate { _, _ in
+            guard progress.exists, let steps = progress.label.split(separator: "·").last else { return false }
+            return String(steps.filter { $0.isNumber }) == expected
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: matches, object: nil)
+        let result = XCTWaiter.wait(for: [expectation], timeout: timeout)
+        if result != .completed { attach("Map waiting for \(expected) steps") }
+        XCTAssertEqual(result, .completed, "Expected \(expected) steps, got \(progress.label)")
     }
 
     private func openHistory() {
