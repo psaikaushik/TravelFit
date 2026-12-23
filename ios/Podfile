@@ -10,6 +10,14 @@ if boost_spec.include?(legacy_boost_url)
   File.write(boost_podspec, boost_spec.sub(legacy_boost_url, 'https://archives.boost.io/release/'))
 end
 
+# Xcode 26.6 rejects whitespace before a literal suffix under Yoga's -Werror.
+# Normalize only the two C++17 literal operators shipped by React Native 0.70.
+yoga_header = File.join(__dir__, '../node_modules/react-native/ReactCommon/yoga/yoga/YGValue.h')
+yoga_source = File.read(yoga_header)
+if yoga_source.gsub!(/operator"" (?=_(?:pt|percent)\()/, 'operator""')
+  File.write(yoga_header, yoga_source)
+end
+
 # Xcode 26 can skip the implicit dependency on these static pod frameworks.
 # Link the generated aggregate targets explicitly for app and test builds.
 post_integrate do |installer|
