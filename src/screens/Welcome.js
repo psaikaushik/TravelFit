@@ -13,7 +13,7 @@ import {
 import { appleAuth, AppleButton } from '@invertase/react-native-apple-authentication'
 import auth from '@react-native-firebase/auth'
 
-import { authErrorMessage } from '../services/authErrors'
+import { appleSignInError } from '../services/authErrors'
 import { getAccountEntryRoute } from '../services/users'
 
 const Welcome = () => {
@@ -50,7 +50,7 @@ const Welcome = () => {
       if (route) reset({ index: 0, routes: [{ name: route }] })
     } catch (error) {
       if (error.code !== appleAuth.Error.CANCELED) {
-        Alert.alert('Sign In Error', authErrorMessage(error.code, 'Failed to sign in with Apple. Please try again.'))
+        Alert.alert('Sign In Error', appleSignInError(error.code))
       }
     } finally {
       setAppleLoading(false)

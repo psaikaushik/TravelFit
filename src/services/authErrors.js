@@ -19,3 +19,9 @@ export const authErrorMessage = (code, fallback) => {
       return fallback
   }
 }
+
+export const appleSignInError = (code) => {
+  const fallback = 'Could not sign in with Apple. Try again.'
+  if (code === 'auth/invalid-credential' || code === 'auth/invalid-login-credentials') return fallback
+  return authErrorMessage(code, fallback)
+}

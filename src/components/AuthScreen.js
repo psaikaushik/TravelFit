@@ -8,7 +8,7 @@ import { Container, Text, Flex, useToast, Pressable } from 'native-base'
 import auth from '@react-native-firebase/auth'
 
 import { getAccountEntryRoute } from '../services/users'
-import { authErrorMessage } from '../services/authErrors'
+import { appleSignInError } from '../services/authErrors'
 
 const AuthScreen = ({ title, appleEnabled, footer, children }) => {
   const { reset, goBack } = useNavigation()
@@ -39,7 +39,7 @@ const AuthScreen = ({ title, appleEnabled, footer, children }) => {
       if (e.code !== appleAuth.Error.CANCELED) {
         toast.show({
           status: 'error',
-          description: authErrorMessage(e.code, 'Could not sign in with Apple. Try again.')
+          description: appleSignInError(e.code)
         })
       }
     } finally {

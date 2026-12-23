@@ -11,7 +11,7 @@ import Reset from '../screens/Reset'
 import Main from '../routes/Main'
 import AppleHealth from '../screens/AppleHealth'
 import Trip from '../screens/Trip'
-import { PlaceRoutes } from './Place'
+import PlaceModal from '../screens/PlaceModal'
 import { authErrorMessage } from '../services/authErrors'
 import { getInitialRoute } from '../services/users'
 import { navigationRef } from './RootNavigation'
@@ -83,6 +83,11 @@ export const Routes = () => {
         screenOptions={{ headerShown: false }}
       >
         <Screen name="Main" component={Main} />
+        <Screen
+          name="PlaceModal"
+          component={PlaceModal}
+          options={{ presentation: 'transparentModal', animation: 'fade' }}
+        />
         <Screen name="AppleHealth" component={AppleHealth} />
         <Screen name="Trip" component={Trip} />
         <Screen name="Welcome" component={Welcome} />
@@ -96,7 +101,6 @@ export const Routes = () => {
         <Screen name="Onboarding" component={Onboarding} />
         <Screen name="NotificationSettings" component={NotificationSettings} />
       </Navigator>
-      <PlaceRoutes />
     </NavigationContainer>
   )
 }

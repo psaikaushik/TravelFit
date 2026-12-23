@@ -73,16 +73,22 @@ async function main() {
   })
   assert.ok(newAccount.localId)
   const uid = newAccount.localId
+  await auth('signUp', { email, password, returnSecureToken: true }, 400)
   const data = { name: 'Demo Walker', email, createdTime: new Date().toISOString() }
   await profile(uid, { method: 'PUT', token: newAccount.idToken, body: data })
   assert.deepEqual(await profile(uid, { token: newAccount.idToken }), data)
   await profile(uid, { token: secondAccount.idToken, status: 401 })
+  await profile(uid, { method: 'PUT', token: secondAccount.idToken, body: { ...data, name: 'Other' }, status: 401 })
+  await profile(uid, { method: 'PUT', token: newAccount.idToken, body: { ...data, steps: 1234 }, status: 401 })
+  await profile(uid, { method: 'DELETE', token: newAccount.idToken, status: 401 })
+  assert.deepEqual(await profile(uid, { token: newAccount.idToken }), data)
 
   await auth('sendOobCode', { requestType: 'PASSWORD_RESET', email })
   const { oobCodes } = await request(`${authOrigin}/emulator/v1/projects/${project}/oobCodes`)
   const reset = oobCodes.find((code) => code.email === email && code.requestType === 'PASSWORD_RESET')
   assert.ok(reset, 'Auth emulator issued a reset code for the demo address')
   await auth('resetPassword', { oobCode: reset.oobCode, newPassword: nextPassword })
+  await auth('resetPassword', { oobCode: reset.oobCode, newPassword: password }, 400)
   await auth('signInWithPassword', { email, password, returnSecureToken: true }, 400)
   const signedIn = await auth('signInWithPassword', {
     email, password: nextPassword, returnSecureToken: true
@@ -139,7 +145,19 @@ async function main() {
   assert.equal(await profile(uid, { token: 'owner' }), null)
   await auth('signInWithPassword', { email, password: nextPassword, returnSecureToken: true }, 400)
   await profile(uid, { method: 'PUT', token: signedIn.idToken, body: data, status: 401 })
-  console.log('Firebase emulator passed profile isolation, password reset, guarded deletion, and interrupted-deletion recovery.')
+
+  // Signing up again with the same address must start a separate account.
+  const replacement = await auth('signUp', { email, password, returnSecureToken: true })
+  assert.ok(replacement.localId && replacement.localId !== uid)
+  assert.equal(await profile(replacement.localId, { token: replacement.idToken }), null)
+  await deletionMarker(uid, { token: replacement.idToken, status: 401 })
+  await profile(uid, { token: replacement.idToken, status: 401 })
+  const replacementProfile = { ...data, name: 'New Walker' }
+  await profile(replacement.localId, { method: 'PUT', token: replacement.idToken, body: replacementProfile })
+  assert.deepEqual(await profile(replacement.localId, { token: replacement.idToken }), replacementProfile)
+  assert.deepEqual(await removeAccount(replacement.idToken, replacement.localId), { result: { deleted: true } })
+  assert.equal(await profile(replacement.localId, { token: 'owner' }), null)
+  console.log('Firebase emulator passed profile isolation, single-use password reset, guarded deletion, interrupted deletion and same-address re-registration.')
 }
 
 async function runCheck() {

@@ -102,6 +102,7 @@ const NotificationSettings = () => {
         <Pressable
           onPress={goBack}
           p="4px"
+          testID="notifications-back"
           accessibilityLabel="Go back"
           accessibilityRole="button"
         >
@@ -117,7 +118,7 @@ const NotificationSettings = () => {
         </Text>
       </Flex>
 
-      <ScrollView flex="1" px="20px" showsVerticalScrollIndicator={false}>
+      <ScrollView testID="notifications-content" flex="1" px="20px" showsVerticalScrollIndicator={false}>
         <VStack space="4" pb="40px">
           {/* Master Toggle */}
           <Box bg="white" borderRadius="16px" p="20px">
@@ -134,6 +135,7 @@ const NotificationSettings = () => {
                 isChecked={prefs.enabled}
                 isDisabled={saving}
                 onToggle={(value) => updatePref('enabled', value)}
+                testID="notifications-master"
                 accessibilityLabel="Toggle all notifications"
               />
             </HStack>
@@ -144,6 +146,7 @@ const NotificationSettings = () => {
               <Text color="gray.700">iOS is blocking TravelFit alerts. Allow notifications in Settings to receive them.</Text>
               <Pressable
                 accessibilityRole="button"
+                testID="notifications-system-settings"
                 accessibilityLabel="Open iOS Settings"
                 py="12px"
                 onPress={() => Linking.openSettings().catch(() => {
@@ -177,6 +180,7 @@ const NotificationSettings = () => {
                   isChecked={prefs.milestoneAlerts}
                   onToggle={(value) => updatePref('milestoneAlerts', value)}
                   isDisabled={saving || !prefs.enabled}
+                  testID="notifications-milestones"
                   accessibilityLabel="Toggle milestone alerts"
                 />
               </HStack>
@@ -195,6 +199,7 @@ const NotificationSettings = () => {
                   isChecked={prefs.dailyGoalReminder}
                   onToggle={(value) => updatePref('dailyGoalReminder', value)}
                   isDisabled={saving || !prefs.enabled}
+                  testID="notifications-goal"
                   accessibilityLabel="Toggle daily goal alerts"
                 />
               </HStack>

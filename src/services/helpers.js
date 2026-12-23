@@ -10,9 +10,8 @@ import {
 import { hasActiveSubscription } from './subscription'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 
-export const calcSteps = (steps = 0) => {
-  return (Math.round(steps / 12) / 100).toFixed(2)
-}
+// Keep full precision for map position, badge thresholds and route completion.
+export const calcSteps = (steps = 0) => steps / 1200
 
 export const getDestinationStep = (idx, route) => {
   if (idx < 0 || !route || route.length === 0) return null
@@ -30,7 +29,7 @@ export const printK = (num = 0) => {
 }
 
 export const stepsToDistance = (steps = 0) => {
-  return prettifyNum(calcSteps(steps))
+  return prettifyNum((Math.round(steps / 12) / 100).toFixed(2))
 }
 
 export const calcProgress = (steps = 0, distance = 1) => {
@@ -281,7 +280,7 @@ const syncTrip = async (uid, queryClient) => {
   // when a partial query returns fewer steps, and rebase only when the trip resets.
   if (totalSteps <= steps) return { status: 'ready' }
 
-  const traveled = Math.min(Number(calcSteps(totalSteps)), distance)
+  const traveled = Math.min(calcSteps(totalSteps), distance)
   const newBadges = badges.map((badge) => ({
     ...badge,
     progress: Math.min(traveled / badge.distance * 100, 100)

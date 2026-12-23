@@ -8,10 +8,27 @@ import { clearNotifications } from './notifications'
 
 const isPermissionDenied = (error) => error?.code === 'database/permission-denied'
 
-export const getProfile = async (uid = auth().currentUser.uid) => {
-  const snapshot = await database().ref(`users/${uid}`).once('value')
-  return snapshot.val()
+// An offline Realtime Database read can wait indefinitely for a connection.
+// Bound the read itself so a late response cannot start a profile write or deletion.
+const readAccountValue = async (path) => {
+  let timer
+  try {
+    const snapshot = await Promise.race([
+      database().ref(path).once('value'),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error('Account lookup timed out.'), {
+          code: 'auth/network-request-failed'
+        })), 15000)
+      })
+    ])
+    return snapshot.val()
+  } finally {
+    clearTimeout(timer)
+  }
 }
+
+export const getProfile = (uid = auth().currentUser.uid) =>
+  readAccountValue(`users/${uid}`)
 
 export const setProfile = async (data, uid = auth().currentUser.uid) =>
   database().ref(`users/${uid}`).set(data)
@@ -21,12 +38,12 @@ export const finishPendingAccountDeletion = async (uid) => {
 
   let marker
   try {
-    marker = await database().ref(`account_deletions/${uid}`).once('value')
+    marker = await readAccountValue(`account_deletions/${uid}`)
   } catch (error) {
     if (isPermissionDenied(error)) return false
     throw error
   }
-  if (marker.val() !== true || getCurrentAccountId() !== uid) return false
+  if (marker !== true || getCurrentAccountId() !== uid) return false
 
   try {
     await deleteAccount(uid)
@@ -68,6 +85,7 @@ export const cacheAccountProfile = async (user, name = user.displayName) => {
   let profile
   try {
     profile = await getProfile(user.uid)
+    if (getCurrentAccountId() !== user.uid) return null
     if (!profile?.name) {
       // Apple and existing Auth accounts can supply names outside the database limits.
       const displayName = name?.trim()
@@ -82,6 +100,7 @@ export const cacheAccountProfile = async (user, name = user.displayName) => {
     if (isPermissionDenied(error) && await finishPendingAccountDeletion(user.uid)) return null
     throw error
   }
+  if (getCurrentAccountId() !== user.uid) return null
   await setUserData(profile, user.uid)
   return profile
 }
@@ -90,6 +109,7 @@ export const getAccountEntryRoute = async (user, name) => {
   if (await cacheAccountProfile(user, name) === null) {
     return getCurrentAccountId() ? null : 'Welcome'
   }
+  if (getCurrentAccountId() !== user.uid) return null
   const route = await checkFlow(user)
   return getCurrentAccountId() === user.uid ? route : null
 }

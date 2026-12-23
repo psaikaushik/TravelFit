@@ -134,6 +134,7 @@ const Onboarding = () => {
           onPress={handleNext}
           onAccessibilityTap={handleNext}
           accessibilityRole="button"
+          testID="onboarding-next"
           accessibilityLabel={nextLabel}
         >
           <Text style={styles.nextButtonText}>{nextLabel}</Text>

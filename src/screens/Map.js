@@ -7,7 +7,6 @@ import { Box, Button, Flex, HStack, Spinner, Text } from 'native-base'
 import { useQuery } from '@tanstack/react-query'
 import TabScreen from '../components/TabScreen'
 import MarkIcon from '../assets/icons/mark.svg'
-import * as PlaceNavigation from '../routes/PlaceNavigation'
 import { getUserSettings } from '../services/database'
 import { calcProgress, calcSteps, getDestinationStep, getTripProgressIndex, hasActiveTrip } from '../services/helpers'
 import useBackgroundTasks from '../services/background'
@@ -90,10 +89,7 @@ const Map = () => {
             coordinate={badge.coordinate}
             title={badge.name}
             pinColor={badge.progress === 100 ? '#617921' : '#6D7571'}
-            onCalloutPress={() => {
-              PlaceNavigation.close()
-              PlaceNavigation.navigate('PlaceModal', { badge })
-            }}
+            onCalloutPress={() => navigate('PlaceModal', { badge })}
           />
         ))}
         <Marker coordinate={route[position]} title="Your virtual position" zIndex={2}>

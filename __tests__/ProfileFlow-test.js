@@ -1,6 +1,7 @@
 import React from 'react'
 import { Alert } from 'react-native'
 import renderer, { act } from 'react-test-renderer'
+import { setDailyGoal } from '../src/services/streak'
 import Profile from '../src/screens/Profile'
 import { clearLocalAccountData, setUserData } from '../src/services/database'
 import { deleteAccount } from '../src/services/api'
@@ -9,7 +10,7 @@ import { finishPendingAccountDeletion } from '../src/services/users'
 
 const mockNavigation = { reset: jest.fn(), navigate: jest.fn() }
 const mockToast = { show: jest.fn() }
-const mockQueryClient = { clear: jest.fn() }
+const mockQueryClient = { clear: jest.fn(), setQueryData: jest.fn(), invalidateQueries: jest.fn() }
 const mockUser = {
   uid: 'walker',
   email: 'walker@example.com',
@@ -226,4 +227,41 @@ test('deletion finishing after an account switch leaves the replacement session 
   expect(mockAuth.currentUser).toBe(replacement)
   expect(mockAuth.signOut).not.toHaveBeenCalled()
   expect(mockNavigation.reset).not.toHaveBeenCalled()
+})
+
+
+const goalControl = (id) => tree.root.findByProps({ testID: id })
+
+test('keeps the picker open after a failed goal save and confirms only a successful retry', async () => {
+  act(() => goalControl('profile-change-goal').props.onPress())
+  setDailyGoal.mockRejectedValueOnce(new Error('disk unavailable')).mockResolvedValueOnce({ dailyGoal: 8000 })
+  await act(async () => { await goalControl('profile-goal-8000').props.onPress() })
+  expect(mockToast.show).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }))
+  expect(mockQueryClient.setQueryData).not.toHaveBeenCalled()
+  expect(goalControl('profile-goal-8000').props.isDisabled).toBe(false)
+  await act(async () => { await goalControl('profile-goal-8000').props.onPress() })
+  expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(['streak-profile'], { dailyGoal: 8000 })
+  expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith(['streak'])
+  expect(mockToast.show).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'success' }))
+  expect(tree.root.findAllByProps({ testID: 'profile-goal-8000' })).toHaveLength(0)
+})
+
+test('prevents repeated taps and never updates a replacement account after a delayed goal save', async () => {
+  let finish
+  setDailyGoal.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+  act(() => goalControl('profile-change-goal').props.onPress())
+  let saving
+  act(() => {
+    saving = goalControl('profile-goal-8000').props.onPress()
+    goalControl('profile-goal-5000').props.onPress()
+  })
+  expect(goalControl('profile-goal-5000').props.isDisabled).toBe(true)
+  expect(setDailyGoal).toHaveBeenCalledTimes(1)
+  mockAuth.currentUser = { uid: 'replacement' }
+  await act(async () => {
+    finish({ dailyGoal: 8000 })
+    await saving
+  })
+  expect(mockToast.show).not.toHaveBeenCalled()
+  expect(mockQueryClient.setQueryData).not.toHaveBeenCalled()
 })
