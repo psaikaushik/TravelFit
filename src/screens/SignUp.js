@@ -2,7 +2,7 @@ import React from 'react'
 import { useNavigation } from '@react-navigation/native'
 import { Text, Button, Flex, useToast } from 'native-base'
 import { useForm } from 'react-hook-form'
-import FormInput from '../components/FormInput'
+import FormInput, { EmailInput } from '../components/FormInput'
 import AuthScreen from '../components/AuthScreen'
 import auth from '@react-native-firebase/auth'
 
@@ -26,7 +26,7 @@ const SignUp = () => {
     try {
       const { name, email, password } = data
       const { user } = await auth().createUserWithEmailAndPassword(
-        email,
+        email.trim(),
         password
       )
       const route = await getAccountEntryRoute(user, name.trim())
@@ -76,25 +76,11 @@ const SignUp = () => {
           }
         }}
       />
-      <FormInput
-        id="email"
+      <EmailInput
         testID="sign-up-email"
-        w="100%"
         mt="16px"
-        variant="primary"
-        placeholder="Email Address"
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="email-address"
         control={control}
         errors={errors}
-        validation={{
-          required: true,
-          pattern: {
-            value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
-            message: 'Invalid email address'
-          }
-        }}
       />
       <FormInput
         id="password"

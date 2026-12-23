@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, NativeAppEventEmitter } from 'react-native'
+import { AppState, NativeEventEmitter, NativeModules, Platform } from 'react-native'
 import { Notifications } from 'react-native-notifications'
 import { useQueryClient } from '@tanstack/react-query'
 import { updateProgress } from './helpers'
@@ -12,31 +12,39 @@ const useBackgroundTasks = () => {
   const mounted = useRef(false)
   const syncing = useRef(false)
   const syncQueued = useRef(false)
+  const { current: uid } = useRef(getCurrentAccountId())
   const [status, setStatus] = useState('syncing')
 
   const sync = useCallback(async () => {
-    if (!mounted.current) return
+    if (!mounted.current || !uid || getCurrentAccountId() !== uid) return
     if (syncing.current) {
       syncQueued.current = true
       return
     }
     syncing.current = true
     setStatus('syncing')
-    const uid = getCurrentAccountId()
-
+    let result
     try {
-      const result = await updateProgress(queryClient)
+      result = await updateProgress(queryClient)
       if (!mounted.current || getCurrentAccountId() !== uid) return
       setStatus(result.status)
 
-      if (result.status !== 'ready' && result.status !== 'complete') return
+      // Daily totals can change after a route finishes, or before the first
+      // sample on a newly selected route. Refresh all visible Health views.
+      if (!['ready', 'complete', 'empty'].includes(result.status)) return
 
-      const [goal, prefs] = await Promise.all([checkDailyGoal(), getNotificationPrefs(uid)])
+      const goal = await checkDailyGoal()
       if (!mounted.current || getCurrentAccountId() !== uid) return
       await Promise.all([
+        queryClient.invalidateQueries(['stats']),
+        queryClient.invalidateQueries(['weekly-stats']),
+        queryClient.invalidateQueries(['monthly-stats']),
         queryClient.invalidateQueries(['streak']),
         queryClient.invalidateQueries(['streak-profile'])
       ])
+      if (!mounted.current || getCurrentAccountId() !== uid) return
+      // Preferences may have changed while Health and the views refreshed.
+      const prefs = await getNotificationPrefs(uid)
       if (!mounted.current || getCurrentAccountId() !== uid) return
       if (!prefs.enabled || isInQuietHours(prefs)) return
 
@@ -62,7 +70,8 @@ const useBackgroundTasks = () => {
         })
       }
     } catch {
-      if (mounted.current && getCurrentAccountId() === uid) setStatus('unavailable')
+      // An alert delivery failure does not undo saved walking progress.
+      if (!result && mounted.current && getCurrentAccountId() === uid) setStatus('unavailable')
     } finally {
       // A step event can arrive after the ongoing query took its snapshot.
       const runAgain = syncQueued.current && mounted.current && getCurrentAccountId() === uid
@@ -70,11 +79,13 @@ const useBackgroundTasks = () => {
       syncing.current = false
       if (runAgain) void sync()
     }
-  }, [queryClient])
+  }, [queryClient, uid])
 
   useEffect(() => {
     mounted.current = true
-    const steps = NativeAppEventEmitter.addListener('healthKit:StepCount:new', sync)
+    // RCTEventEmitter drops events when its native listener count is zero.
+    const health = Platform.OS === 'ios' && NativeModules.AppleHealthKit
+    const steps = health && new NativeEventEmitter(health).addListener('healthKit:StepCount:new', sync)
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') sync()
     })
@@ -82,7 +93,7 @@ const useBackgroundTasks = () => {
 
     return () => {
       mounted.current = false
-      steps.remove()
+      if (steps) steps.remove()
       appState.remove()
     }
   }, [sync])

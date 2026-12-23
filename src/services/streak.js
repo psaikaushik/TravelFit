@@ -50,10 +50,10 @@ const setDailyGoal = async (goal) => {
   return data
 }
 
-const getTodaySteps = async () => {
+const getTodaySteps = async (uid = getCurrentAccountId()) => {
   try {
     const startOfToday = moment().startOf('day').toISOString()
-    const results = await getStepsNumAtDate(startOfToday)
+    const results = await getStepsNumAtDate(startOfToday, uid)
     if (!results || !Array.isArray(results)) return 0
     return results
       .filter((x) => moment().isSame(x.startDate, 'day'))
@@ -65,14 +65,13 @@ const getTodaySteps = async () => {
 }
 
 // If today's goal is still in progress, a streak can continue from yesterday.
-const calculateStreak = async (uid = getCurrentAccountId()) => {
-  const data = await getStreakData(uid)
-  if (!uid || uid !== getCurrentAccountId()) return data
-
+const calculateStreak = async (uid = getCurrentAccountId(), markGoal = false) => {
   const today = moment().startOf('day')
   const earliest = today.clone().subtract(364, 'days')
-  const samples = await getStepsNumAtDate(earliest.toISOString())
-  if (!samples?.length || uid !== getCurrentAccountId()) return data
+  const samples = await getStepsNumAtDate(earliest.toISOString(), uid)
+  // Read after the long Health query so a goal changed in Profile is retained.
+  const data = await getStreakData(uid)
+  if (!uid || !samples?.length || uid !== getCurrentAccountId()) return data
 
   const totals = new Map()
   for (const sample of samples) {
@@ -95,7 +94,8 @@ const calculateStreak = async (uid = getCurrentAccountId()) => {
     currentStreak: streak,
     longestStreak,
     goalReachedToday,
-    goalReachedDate: goalReachedToday ? today.toISOString() : data.goalReachedDate,
+    // Viewing Progress recalculates the streak. Only a sync consumes the alert.
+    goalReachedDate: markGoal && goalReachedToday ? today.toISOString() : data.goalReachedDate,
     lastStreakDate: streak > 0
       ? today.clone().subtract(goalReachedToday ? 0 : 1, 'days').toISOString()
       : data.lastStreakDate
@@ -111,14 +111,14 @@ const calculateStreak = async (uid = getCurrentAccountId()) => {
  */
 const checkDailyGoal = async () => {
   const uid = getCurrentAccountId()
+  const todaySteps = await getTodaySteps(uid)
   const data = await getStreakData(uid)
-  const todaySteps = await getTodaySteps()
+  if (!uid || uid !== getCurrentAccountId()) return { isFirstTimeToday: false }
   const goalMet = todaySteps >= data.dailyGoal
   const today = moment().startOf('day').toISOString()
 
   // Was goal already celebrated today?
   const alreadyCelebrated =
-    data.goalReachedToday &&
     data.goalReachedDate &&
     moment(data.goalReachedDate).isSame(today, 'day')
 
@@ -126,12 +126,13 @@ const checkDailyGoal = async () => {
 
   if (isFirstTimeToday) {
     // Mark as celebrated and recalculate streak
-    const updated = await calculateStreak(uid)
+    const updated = await calculateStreak(uid, true)
     return {
-      goalMet: true,
-      isFirstTimeToday: true,
+      goalMet: todaySteps >= updated.dailyGoal,
+      isFirstTimeToday: uid === getCurrentAccountId() && todaySteps >= updated.dailyGoal &&
+        updated.goalReachedDate === today,
       todaySteps,
-      dailyGoal: data.dailyGoal,
+      dailyGoal: updated.dailyGoal,
       currentStreak: updated.currentStreak,
       longestStreak: updated.longestStreak
     }
@@ -152,8 +153,11 @@ const checkDailyGoal = async () => {
  * the expensive backwards calculation. Use for UI display.
  */
 const getStreakSummary = async () => {
-  const data = await getStreakData()
-  const todaySteps = await getTodaySteps()
+  const uid = getCurrentAccountId()
+  if (!uid) return null
+  const data = await getStreakData(uid)
+  const todaySteps = await getTodaySteps(uid)
+  if (uid !== getCurrentAccountId()) return null
 
   return {
     todaySteps,

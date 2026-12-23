@@ -1,13 +1,13 @@
 import { Alert } from 'react-native'
 import { deleteAccount } from '../src/services/api'
-import { clearLocalAccountData, getCurrentAccountId, setUserData } from '../src/services/database'
+import { clearLocalAccountData, getCurrentAccountId, getUserData, setUserData } from '../src/services/database'
 import { checkFlow } from '../src/services/helpers'
 import { clearNotifications } from '../src/services/notifications'
-import { getAccountEntryRoute } from '../src/services/users'
+import { getAccountEntryRoute, getInitialRoute } from '../src/services/users'
 
 const mockRef = jest.fn()
 const mockSignOut = jest.fn()
-const user = { uid: 'walker' }
+const user = { uid: 'walker', reload: jest.fn() }
 const profile = { name: 'Demo Walker', email: 'walker@example.com', createdTime: '2026-11-25T00:00:00Z' }
 const denied = Object.assign(new Error('Permission denied'), { code: 'database/permission-denied' })
 
@@ -17,6 +17,7 @@ jest.mock('../src/services/api', () => ({ deleteAccount: jest.fn() }))
 jest.mock('../src/services/database', () => ({
   clearLocalAccountData: jest.fn(),
   getCurrentAccountId: jest.fn(),
+  getUserData: jest.fn(),
   setUserData: jest.fn()
 }))
 jest.mock('../src/services/helpers', () => ({ checkFlow: jest.fn() }))
@@ -29,10 +30,62 @@ beforeEach(() => {
   jest.resetAllMocks()
   jest.spyOn(Alert, 'alert').mockImplementation(() => {})
   getCurrentAccountId.mockReturnValue(user.uid)
+  getUserData.mockResolvedValue({ ...profile, deletionPending: true })
   mockSignOut.mockImplementation(async () => { getCurrentAccountId.mockReturnValue(undefined) })
 })
 
 afterEach(() => jest.restoreAllMocks())
+
+test('a normal relaunch can restore the saved trip without a network connection', async () => {
+  getUserData.mockResolvedValue(profile)
+  checkFlow.mockResolvedValue('Main')
+  await expect(getInitialRoute(user)).resolves.toBe('Main')
+  expect(user.reload).not.toHaveBeenCalled()
+  expect(mockRef).not.toHaveBeenCalled()
+})
+
+test('relaunch after an interrupted deletion checks the server before resuming a cached trip', async () => {
+  mockRef.mockReturnValueOnce(rejection(denied)).mockReturnValueOnce(snapshot(true))
+  await expect(getInitialRoute(user)).resolves.toBe('Welcome')
+  expect(user.reload).toHaveBeenCalledTimes(1)
+  expect(deleteAccount).toHaveBeenCalledWith(user.uid)
+  expect(clearLocalAccountData).toHaveBeenCalledWith(user.uid)
+  expect(checkFlow).not.toHaveBeenCalled()
+})
+
+test('a local flag alone cannot authorize deletion if the original request never arrived', async () => {
+  mockRef.mockReturnValue(snapshot(profile))
+  checkFlow.mockResolvedValue('Main')
+  await expect(getInitialRoute(user)).resolves.toBe('Main')
+  expect(setUserData).toHaveBeenCalledWith(profile, user.uid)
+  expect(deleteAccount).not.toHaveBeenCalled()
+  expect(clearLocalAccountData).not.toHaveBeenCalled()
+})
+
+test('relaunch after Firebase already deleted the user completes only local cleanup', async () => {
+  user.reload.mockRejectedValue({ code: 'auth/user-not-found' })
+  await expect(getInitialRoute(user)).resolves.toBe('Welcome')
+  expect(clearLocalAccountData).toHaveBeenCalledWith(user.uid)
+  expect(mockSignOut).toHaveBeenCalledTimes(1)
+  expect(mockRef).not.toHaveBeenCalled()
+  expect(deleteAccount).not.toHaveBeenCalled()
+})
+
+test('an expired session prompts sign-in without interpreting token expiry as deletion', async () => {
+  user.reload.mockRejectedValue({ code: 'auth/user-token-expired' })
+  await expect(getInitialRoute(user)).resolves.toBe('Welcome')
+  expect(mockSignOut).toHaveBeenCalledTimes(1)
+  expect(deleteAccount).not.toHaveBeenCalled()
+  expect(clearLocalAccountData).not.toHaveBeenCalled()
+})
+
+test('an offline deletion check neither opens nor erases the cached trip', async () => {
+  user.reload.mockRejectedValue({ code: 'auth/network-request-failed' })
+  await expect(getInitialRoute(user)).rejects.toMatchObject({ code: 'auth/network-request-failed' })
+  expect(checkFlow).not.toHaveBeenCalled()
+  expect(clearLocalAccountData).not.toHaveBeenCalled()
+  expect(deleteAccount).not.toHaveBeenCalled()
+})
 
 test('healthy sign-in restores the account without looking for a deletion marker', async () => {
   mockRef.mockReturnValue(snapshot(profile))
@@ -41,6 +94,15 @@ test('healthy sign-in restores the account without looking for a deletion marker
   expect(mockRef.mock.calls).toEqual([['users/walker']])
   expect(setUserData).toHaveBeenCalledWith(profile, user.uid)
   expect(deleteAccount).not.toHaveBeenCalled()
+})
+
+test('a provider display name longer than the database allows cannot block account creation', async () => {
+  const set = jest.fn()
+  mockRef.mockReturnValue({ ...snapshot(null), set })
+  checkFlow.mockResolvedValue('AppleHealth')
+  await expect(getAccountEntryRoute({ ...user, email: profile.email, displayName: 'x'.repeat(101) }))
+    .resolves.toBe('AppleHealth')
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: 'TravelFit Walker', email: profile.email }))
 })
 
 test('an offline profile read does not fall through to account deletion', async () => {

@@ -442,8 +442,6 @@ PODS:
     - React
   - RNCAsyncStorage (1.17.11):
     - React-Core
-  - RNDeviceInfo (10.3.0):
-    - React-Core
   - RNFBAnalytics (19.3.0):
     - Firebase/AnalyticsWithoutAdIdSupport (= 10.24.0)
     - React-Core
@@ -584,7 +582,6 @@ DEPENDENCIES:
   - "RNAppleAuthentication (from `../node_modules/@invertase/react-native-apple-authentication`)"
   - RNAppleHealthKit (from `../node_modules/react-native-health`)
   - "RNCAsyncStorage (from `../node_modules/@react-native-async-storage/async-storage`)"
-  - RNDeviceInfo (from `../node_modules/react-native-device-info`)
   - "RNFBAnalytics (from `../node_modules/@react-native-firebase/analytics`)"
   - "RNFBApp (from `../node_modules/@react-native-firebase/app`)"
   - "RNFBAuth (from `../node_modules/@react-native-firebase/auth`)"
@@ -717,8 +714,6 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native-health"
   RNCAsyncStorage:
     :path: "../node_modules/@react-native-async-storage/async-storage"
-  RNDeviceInfo:
-    :path: "../node_modules/react-native-device-info"
   RNFBAnalytics:
     :path: "../node_modules/@react-native-firebase/analytics"
   RNFBApp:
@@ -813,7 +808,6 @@ SPEC CHECKSUMS:
   RNAppleAuthentication: 445222cf501db405f0b3713593a6d0fecc87fd05
   RNAppleHealthKit: 86ef7ab70f762b802f5c5289372de360cca701f9
   RNCAsyncStorage: 357676e1dc19095208c80d4271066c407cd02ed1
-  RNDeviceInfo: 32413a6eefa0de704834b9d2afe5be596b44a66d
   RNFBAnalytics: 4c8d9ea19476c9f5a2afcf4cd0a3beff03f05666
   RNFBApp: 3cbad248e866e6c5d753612446ffc48f6ac3be3a
   RNFBAuth: d2de3e841970913571f42f4feb471fe2c6e8b7ec

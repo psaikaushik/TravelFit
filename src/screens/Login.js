@@ -3,7 +3,7 @@ import { useNavigation } from '@react-navigation/native'
 import auth from '@react-native-firebase/auth'
 import { Text, Button, Flex, useToast } from 'native-base'
 import { useForm } from 'react-hook-form'
-import FormInput from '../components/FormInput'
+import FormInput, { EmailInput } from '../components/FormInput'
 import AuthScreen from '../components/AuthScreen'
 
 import { getAccountEntryRoute } from '../services/users'
@@ -29,7 +29,7 @@ const Login = () => {
   const handleLogIn = async (data) => {
     try {
       const { email, password } = data
-      const { user } = await auth().signInWithEmailAndPassword(email, password)
+      const { user } = await auth().signInWithEmailAndPassword(email.trim(), password)
       const route = await getAccountEntryRoute(user)
       if (route) reset({ index: 0, routes: [{ name: route }] })
     } catch (e) {
@@ -65,25 +65,11 @@ const Login = () => {
 
   return (
     <AuthScreen title="Welcome back" appleEnabled={true} footer={footer}>
-      <FormInput
-        id="email"
+      <EmailInput
         testID="log-in-email"
-        w="100%"
         mt="30px"
-        variant="primary"
-        placeholder="Email Address"
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="email-address"
         control={control}
         errors={errors}
-        validation={{
-          required: true,
-          pattern: {
-            value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
-            message: 'Invalid email address'
-          }
-        }}
       />
       <FormInput
         id="password"

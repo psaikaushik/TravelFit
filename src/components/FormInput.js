@@ -45,4 +45,24 @@ const FormInput = ({
   </FormControl>
 )
 
+export const EmailInput = (props) => (
+  <FormInput
+    {...props}
+    id="email"
+    w="100%"
+    placeholder="Email Address"
+    autoCapitalize="none"
+    autoCorrect={false}
+    keyboardType="email-address"
+    validation={{
+      required: true,
+      validate: (value) => {
+        const email = value.trim()
+        return (email.length <= 320 && /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i.test(email)) ||
+          'Invalid email address'
+      }
+    }}
+  />
+)
+
 export default FormInput

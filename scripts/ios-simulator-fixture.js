@@ -1,5 +1,4 @@
-import { AppState, Platform } from 'react-native'
-import DeviceInfo from 'react-native-device-info'
+import { AppState, NativeModules, Platform } from 'react-native'
 import firebase from '@react-native-firebase/app'
 import auth from '@react-native-firebase/auth'
 import database from '@react-native-firebase/database'
@@ -10,7 +9,7 @@ import HealthKit from 'react-native-health'
 const { projectId, apiKey } = firebase.app().options
 if (
   Platform.OS !== 'ios' ||
-  !DeviceInfo.isEmulatorSync() ||
+  NativeModules.TravelFitSimulatorGuard?.isSimulator !== true ||
   projectId !== 'demo-travelfit-audit' ||
   apiKey !== `AIza${'0'.repeat(35)}`
 ) {

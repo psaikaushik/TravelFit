@@ -76,6 +76,7 @@ options = {
     'method': 'app-store-connect',
     'destination': 'export',
     'manageAppVersionAndBuildNumber': False,
+    'testFlightInternalTestingOnly': True,
 }
 if sys.argv[2]:
     options.update(
@@ -95,7 +96,7 @@ ipa="$results/export/TravelFit.ipa"
 unzip -q "$ipa" 'Payload/TravelFit.app/*' -d "$work/export-check"
 exported_app="$work/export-check/Payload/TravelFit.app"
 python3 scripts/verify-ios-release.py --staging-project "$TRAVELFIT_STAGING_PROJECT_ID" \
-  "$exported_app"
+  --distribution "$exported_app"
 python3 - "$archive/Products/Applications/TravelFit.app" "$exported_app" "$build_number" <<'PY'
 from pathlib import Path
 import plistlib

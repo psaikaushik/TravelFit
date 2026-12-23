@@ -64,6 +64,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import sys
 
 profile = plistlib.loads(Path(sys.argv[1]).read_bytes())
@@ -73,9 +74,11 @@ if (
     not re.fullmatch(r'[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}', profile_uuid)
     or profile['ExpirationDate'].replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc)
     or profile.get('ProvisionedDevices') or profile.get('ProvisionsAllDevices')
-    or entitlements.get('application-identifier') != 'U3V8PCW5Q3.com.travelfit.app'
-    or entitlements.get('get-task-allow') is not False
 ):
+    sys.exit(1)
+try:
+    runpy.run_path('scripts/verify-ios-release.py')['verify_entitlements'](entitlements, distribution=True)
+except ValueError:
     sys.exit(1)
 print(profile_uuid)
 PY

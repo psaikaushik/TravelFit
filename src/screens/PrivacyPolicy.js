@@ -30,7 +30,7 @@ const PrivacyPolicy = () => {
               Privacy Policy
             </Text>
             <Text fontSize="12px" color="gray.500">
-              Last updated November 2026
+              Last updated December 2026
             </Text>
 
             <VStack space="4">
@@ -39,7 +39,8 @@ const PrivacyPolicy = () => {
               </Text>
               <Text fontSize="14px" color="gray.700" lineHeight="22px">
                 Firebase Authentication handles sign-in. TravelFit stores your name, email address,
-                and account creation date in Firebase to maintain your profile.
+                account ID and creation date in Firebase to maintain your profile.
+                We also keep a copy of your profile on this device.
               </Text>
 
               <Text fontSize="18px" fontWeight="600" accessibilityRole="header">
@@ -49,7 +50,8 @@ const PrivacyPolicy = () => {
                 With your permission, TravelFit reads step counts from Apple Health to track your
                 virtual trips, daily goal, and achievements. Your step counts, trip progress,
                 and goals are stored on this device. You can change Apple Health access in iOS Settings.
-                The app uses Apple Maps to display virtual routes.
+                The app uses Apple Maps to display virtual routes without requesting your location.
+                You can turn off local reminders in Notification Settings.
               </Text>
 
               <Text fontSize="18px" fontWeight="600" accessibilityRole="header">
@@ -58,13 +60,17 @@ const PrivacyPolicy = () => {
               <Text fontSize="14px" color="gray.700" lineHeight="22px">
                 Open Profile and choose Delete Account to remove your sign-in and profile.
                 This also clears TravelFit data for your account on this device.
+                Signing out keeps your saved trips for your next visit. We keep a deletion
+                record with only the account ID and a flag to prevent the profile from being
+                recreated. Deleting TravelFit data leaves your Apple Health records intact.
               </Text>
 
               <Text fontSize="18px" fontWeight="600" accessibilityRole="header">
                 Contact
               </Text>
               <Text fontSize="14px" color="gray.700" lineHeight="22px">
-                For privacy questions about this beta, use Send Beta Feedback in TestFlight.
+                Use Send Beta Feedback in TestFlight for privacy questions about this beta.
+                Please leave out passwords and health information.
               </Text>
             </VStack>
 

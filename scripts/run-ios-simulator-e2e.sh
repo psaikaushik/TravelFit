@@ -184,6 +184,13 @@ print('Native TravelFit URL error counts (last 15 minutes): ' +
 print(f'Native TravelFit keychain entitlement errors: {keychain_errors}')
 PY
       node scripts/verify-firebase.cjs simulator-report || true
+    else
+      xcrun xcresulttool get test-results summary --path "$result" |
+        jq -e '.passedTests > 0 and .failedTests == 0 and .skippedTests == 0
+          and .passedTests == .totalTestCount' >/dev/null || {
+          echo 'The iPhone simulator must run and pass the full UI suite.' >&2
+          exit 1
+        }
     fi
     exit "$status"
     ;;

@@ -1,6 +1,6 @@
 import { NavigationContainer } from '@react-navigation/native'
 import { createBottomSheetNavigator } from '@th3rdwave/react-navigation-bottom-sheet'
-import { hasNotch } from 'react-native-device-info'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as React from 'react'
 import { Dimensions } from 'react-native'
 import { navigationRef } from './PlaceNavigation'
@@ -11,7 +11,7 @@ const BottomSheet = createBottomSheetNavigator()
 const Closed = () => null
 
 export const PlaceRoutes = () => {
-  const isIphoneX = hasNotch()
+  const insets = useSafeAreaInsets()
   const { height } = Dimensions.get('window')
   const rewardModalHeight = (420 / height) * 100
 
@@ -28,7 +28,7 @@ export const PlaceRoutes = () => {
           component={PlaceModal}
           options={{
             detached: true,
-            bottomInset: isIphoneX ? 34 : 20,
+            bottomInset: Math.max(insets.bottom, 20),
             backgroundStyle: {
               backgroundColor: '#FFFFFF'
             },

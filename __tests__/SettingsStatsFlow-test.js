@@ -1,11 +1,12 @@
 import React from 'react'
+import { AppState, Linking } from 'react-native'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import moment from 'moment'
 import renderer, { act } from 'react-test-renderer'
 import NotificationSettings from '../src/screens/NotificationSettings'
 import WeeklyStats from '../src/screens/WeeklyStats'
 import { getStepsNumAtDate } from '../src/services/helpers'
-import { clearNotifications, getNotificationPrefs, registerNotifications, saveNotificationPrefs } from '../src/services/notifications'
+import { canDisplayNotifications, clearNotifications, getNotificationPrefs, registerNotifications, saveNotificationPrefs } from '../src/services/notifications'
 
 const mockToast = { show: jest.fn() }
 let mockUid
@@ -32,6 +33,7 @@ jest.mock('../src/services/helpers', () => ({
 }))
 jest.mock('../src/services/database', () => ({ getCurrentAccountId: () => mockUid }))
 jest.mock('../src/services/notifications', () => ({
+  canDisplayNotifications: jest.fn(),
   clearNotifications: jest.fn(),
   getNotificationPrefs: jest.fn(),
   registerNotifications: jest.fn(),
@@ -62,6 +64,8 @@ let tree
 beforeEach(() => {
   jest.resetAllMocks()
   mockUid = 'walker'
+  AppState.addEventListener.mockReturnValue({ remove: jest.fn() })
+  canDisplayNotifications.mockResolvedValue(true)
   let saved = { ...defaults }
   getNotificationPrefs.mockImplementation(async () => saved)
   saveNotificationPrefs.mockImplementation(async (prefs) => { saved = prefs })
@@ -92,6 +96,25 @@ test('notification storage failure restores the previous setting and keeps nativ
   expect(master().props.isChecked).toBe(false)
   expect(registerNotifications).not.toHaveBeenCalled()
   expect(mockToast.show).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }))
+})
+
+test('a denied alert prompt offers iOS Settings and rechecks permission on return', async () => {
+  Linking.openSettings.mockResolvedValue()
+  registerNotifications.mockResolvedValue(false)
+  canDisplayNotifications.mockResolvedValue(false)
+  tree = await render(NotificationSettings)
+  const master = () => findSwitch(tree, 'Toggle all notifications')
+  const settingsButtons = () => tree.root.findAllByProps({ accessibilityLabel: 'Open iOS Settings' })
+  await act(async () => { await master().props.onToggle(true) })
+  await act(flush)
+  expect(settingsButtons()).toHaveLength(1)
+  await act(async () => { await settingsButtons()[0].props.onPress() })
+  expect(Linking.openSettings).toHaveBeenCalledTimes(1)
+  canDisplayNotifications.mockResolvedValue(true)
+  await act(async () => { AppState.addEventListener.mock.calls[0][1]('active') })
+  await act(flush)
+  expect(settingsButtons()).toHaveLength(0)
+  expect(master().props.isChecked).toBe(true)
 })
 
 test('month statistics include today and yesterday, plus the earlier four weeks', async () => {

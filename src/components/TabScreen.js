@@ -1,7 +1,7 @@
 import React from 'react'
 import { Flex, Pressable } from 'native-base'
 import { useNavigation } from '@react-navigation/native'
-import { hasNotch } from 'react-native-device-info'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import RouteSVG from '../assets/icons/route.svg'
 import ProgressSVG from '../assets/icons/progress.svg'
 import StarSVG from '../assets/icons/star.svg'
@@ -13,7 +13,7 @@ import ProfileActiveSVG from '../assets/icons/profileActive.svg'
 
 const TabScreen = ({ children }) => {
   const { navigate, getState } = useNavigation()
-  const isIphoneX = hasNotch()
+  const insets = useSafeAreaInsets()
   const { index } = getState()
 
   return (
@@ -30,7 +30,7 @@ const TabScreen = ({ children }) => {
         borderColor="border"
         borderRadius="16px"
         position="absolute"
-        bottom={isIphoneX ? '34px' : '20px'}
+        bottom={`${Math.max(insets.bottom, 20)}px`}
       >
         <Pressable flex="1" accessibilityRole="tab" accessibilityLabel="Map" onPress={() => navigate('Map')} testID="tab-map">
           <Flex flex="1" align="center" justify="center">

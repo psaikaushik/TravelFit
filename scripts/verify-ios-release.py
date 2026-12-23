@@ -2,6 +2,8 @@
 """Verify a staging Firebase plist or a signed TravelFit beta build."""
 
 import argparse
+import base64
+import json
 from pathlib import Path
 import plistlib
 import re
@@ -10,6 +12,7 @@ import sys
 from urllib.parse import urlsplit
 from xml.parsers.expat import ExpatError
 
+TEAM_ID = "U3V8PCW5Q3"
 BUNDLE_ID = "com.travelfit.app"
 PRIVACY_KEYS = {
     "NSPrivacyTracking": bool,
@@ -84,12 +87,35 @@ def verify_staging_config(path, expected_project):
         raise ValueError("Use the HTTPS default Realtime Database URL for the staging project.")
 
 
-def verify_entitlements(entitlements):
+def verify_collection_settings(info):
+    encoded = info.get("firebase_json_raw")
+    if not isinstance(encoded, str):
+        raise ValueError("The application is missing its React Native Firebase settings.")
+    settings = json.loads(base64.b64decode(encoded, validate=True))
+    if (
+        not isinstance(settings, dict)
+        or settings.get("crashlytics_auto_collection_enabled") is not False
+        or settings.get("analytics_auto_collection_enabled") is not False
+        or settings.get("analytics_collection_deactivated") is not True
+        or info.get("FirebaseCrashlyticsCollectionEnabled") is not False
+        or info.get("FIREBASE_ANALYTICS_COLLECTION_ENABLED") is not False
+        or info.get("FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED") is not True
+    ):
+        raise ValueError("The app must disable Firebase analytics and automatic crash collection.")
+
+
+def verify_entitlements(entitlements, distribution=False):
     if not isinstance(entitlements, dict):
         raise ValueError("The signature does not contain an entitlements dictionary.")
     identifier = entitlements.get("application-identifier")
-    if not isinstance(identifier, str) or identifier.partition(".")[2] != BUNDLE_ID:
+    if identifier != f"{TEAM_ID}.{BUNDLE_ID}":
         raise ValueError("The signature does not contain the TravelFit application identifier.")
+    if distribution and (
+        entitlements.get("com.apple.developer.team-identifier") != TEAM_ID
+        or entitlements.get("get-task-allow") is not False
+        or entitlements.get("beta-reports-active") is not True
+    ):
+        raise ValueError("Expected an App Store distribution signature for the TravelFit team.")
     for key in ("com.apple.developer.healthkit", "com.apple.developer.healthkit.background-delivery"):
         if entitlements.get(key) is not True:
             raise ValueError(f"The signature is missing the {key} entitlement.")
@@ -123,7 +149,7 @@ def verify_privacy(app):
         verify_manifest(manifest)
 
 
-def verify_signed_app(app, staging_project):
+def verify_signed_app(app, staging_project, distribution=False):
     info = read_plist(app / "Info.plist")
     if not isinstance(info, dict) or info.get("CFBundleIdentifier") != BUNDLE_ID:
         raise ValueError("The application bundle identifier does not match TravelFit.")
@@ -133,7 +159,8 @@ def verify_signed_app(app, staging_project):
         check=True,
         stdout=subprocess.PIPE,
     ).stdout
-    verify_entitlements(plistlib.loads(signed_entitlements))
+    verify_entitlements(plistlib.loads(signed_entitlements), distribution)
+    verify_collection_settings(info)
     verify_privacy(app)
     verify_staging_config(app / "GoogleService-Info.plist", staging_project)
 
@@ -141,6 +168,7 @@ def verify_signed_app(app, staging_project):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--staging-project", required=True, help="Authorized Firebase staging project ID")
+    parser.add_argument("--distribution", action="store_true", help="Require an App Store distribution signature")
     artifact = parser.add_mutually_exclusive_group(required=True)
     artifact.add_argument("--firebase-config", type=Path, help="Path to a pre-build Firebase plist")
     artifact.add_argument("target", nargs="?", type=Path, help="Path to a signed .app or .xcarchive")
@@ -150,7 +178,7 @@ def main():
             verify_staging_config(args.firebase_config, args.staging_project)
             print("TravelFit Firebase staging configuration verified.")
         else:
-            verify_signed_app(app_path(args.target), args.staging_project)
+            verify_signed_app(app_path(args.target), args.staging_project, args.distribution)
             print("TravelFit signature, capabilities, privacy manifests, and bundled staging configuration verified.")
     except (OSError, ValueError, plistlib.InvalidFileException, ExpatError, subprocess.CalledProcessError) as error:
         print(f"TravelFit release verification failed: {error}", file=sys.stderr)

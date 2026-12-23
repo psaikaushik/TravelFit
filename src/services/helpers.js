@@ -71,19 +71,25 @@ export const getStepsNumAtDate = async (
   date = moment().startOf('day').toISOString(),
   uid = getCurrentAccountId()
 ) => {
-  if (Platform.OS !== 'ios' || !uid || !AppleHealthKit?.getDailyStepCountSamples) return null
+  if (Platform.OS !== 'ios' || !uid || uid !== getCurrentAccountId() ||
+      !AppleHealthKit?.getDailyStepCountSamples) return null
   const settings = await getUserSettings(uid)
   if (!settings.health || getCurrentAccountId() !== uid) return null
 
   // HealthKit intentionally hides read authorization. An empty result can mean
   // either that Health has no samples for this interval or that access is off.
   return new Promise((resolve) => {
-    AppleHealthKit.getDailyStepCountSamples(
-      { startDate: date },
-      (error, samples) => resolve(
-        !error && getCurrentAccountId() === uid && Array.isArray(samples) ? samples : null
-      )
-    )
+    // A missed native callback must not leave Refresh locked for the session.
+    const timeout = setTimeout(() => resolve(null), 15000)
+    try {
+      AppleHealthKit.getDailyStepCountSamples({ startDate: date }, (error, samples) => {
+        clearTimeout(timeout)
+        resolve(!error && getCurrentAccountId() === uid && Array.isArray(samples) ? samples : null)
+      })
+    } catch {
+      clearTimeout(timeout)
+      resolve(null)
+    }
   })
 }
 
@@ -296,10 +302,8 @@ const syncTrip = async (uid, queryClient) => {
     completed: completed ? moment().toISOString() : undefined
   }, uid)
 
-  await Promise.all([
-    queryClient?.invalidateQueries(['settings']),
-    queryClient?.invalidateQueries(['stats'])
-  ])
+  if (getCurrentAccountId() !== uid) return { status: 'off' }
+  await queryClient?.invalidateQueries(['settings'])
 
   return { status: completed ? 'complete' : 'ready', alerts }
 }
@@ -309,13 +313,16 @@ const progressSyncs = new Map()
 export const updateProgress = (queryClient) => {
   const uid = getCurrentAccountId()
   if (!uid) return Promise.resolve({ status: 'off' })
-  if (!progressSyncs.has(uid)) {
-    const sync = syncTrip(uid, queryClient)
-      .catch(() => ({ status: 'unavailable' }))
-      .finally(() => progressSyncs.delete(uid))
-    progressSyncs.set(uid, sync)
-  }
-  return progressSyncs.get(uid)
+  // The map can remount for a new route while the previous Health request
+  // is outstanding. Serialize the writes but give each mount a fresh snapshot.
+  const sync = (progressSyncs.get(uid) || Promise.resolve())
+    .then(() => getCurrentAccountId() === uid ? syncTrip(uid, queryClient) : { status: 'off' })
+    .catch(() => ({ status: 'unavailable' }))
+    .finally(() => {
+      if (progressSyncs.get(uid) === sync) progressSyncs.delete(uid)
+    })
+  progressSyncs.set(uid, sync)
+  return sync
 }
 
 export const checkFlow = async (user) => {
