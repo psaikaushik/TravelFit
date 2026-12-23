@@ -12,10 +12,8 @@ import Main from '../routes/Main'
 import AppleHealth from '../screens/AppleHealth'
 import Trip from '../screens/Trip'
 import { PlaceRoutes } from './Place'
-import { checkFlow } from '../services/helpers'
-import { getUserData } from '../services/database'
 import { authErrorMessage } from '../services/authErrors'
-import { getAccountEntryRoute } from '../services/users'
+import { getInitialRoute } from '../services/users'
 import { navigationRef } from './RootNavigation'
 import PrivacyPolicy from '../screens/PrivacyPolicy'
 import TripHistory from '../screens/TripHistory'
@@ -47,10 +45,7 @@ export const Routes = () => {
       if (started || settled) return
       started = true
       try {
-        const flow = user && !(await getUserData(user.uid)).name
-          ? await getAccountEntryRoute(user)
-          : await checkFlow(user)
-        finish(flow)
+        finish(await getInitialRoute(user))
       } catch (error) {
         finish(null, error)
       }

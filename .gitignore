@@ -19,6 +19,11 @@ xcuserdata
 DerivedData
 *.hmap
 *.ipa
+*.p8
+*.p12
+*.mobileprovision
+*.xcarchive/
+GoogleService-Info*.plist
 *.xcuserstate
 ios/.xcode.env.local
 ios/GoogleService-Info.local.plist

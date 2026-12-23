@@ -1,6 +1,7 @@
+import { NativeModules } from 'react-native'
 import { Notifications } from 'react-native-notifications'
 import { getCurrentAccountId, getData } from '../src/services/database'
-import { clearNotifications, listenForNotifications } from '../src/services/notifications'
+import { canDisplayNotifications, clearNotifications, listenForNotifications, registerNotifications } from '../src/services/notifications'
 
 const mockEvents = {
   registerNotificationReceivedForeground: jest.fn(),
@@ -10,7 +11,8 @@ const mockEvents = {
 jest.mock('react-native-notifications', () => ({
   Notifications: {
     events: () => mockEvents,
-    ios: { cancelAllLocalNotifications: jest.fn() },
+    ios: { cancelAllLocalNotifications: jest.fn(), checkPermissions: jest.fn() },
+    registerRemoteNotifications: jest.fn(),
     removeAllDeliveredNotifications: jest.fn()
   }
 }))
@@ -36,6 +38,24 @@ beforeEach(() => {
 })
 
 afterEach(() => jest.restoreAllMocks())
+
+it('requests local alert permission without registering for remote push', async () => {
+  NativeModules.TravelFitLocalNotifications = { requestPermission: jest.fn().mockResolvedValue(false) }
+  try {
+    await expect(registerNotifications()).resolves.toBe(false)
+    expect(NativeModules.TravelFitLocalNotifications.requestPermission).toHaveBeenCalledTimes(1)
+    expect(Notifications.registerRemoteNotifications).not.toHaveBeenCalled()
+  } finally {
+    delete NativeModules.TravelFitLocalNotifications
+  }
+})
+
+it('requires at least one visible alert destination', async () => {
+  Notifications.ios.checkPermissions.mockResolvedValue({ alert: false, sound: true, badge: true })
+  await expect(canDisplayNotifications()).resolves.toBe(false)
+  Notifications.ios.checkPermissions.mockResolvedValue({ alert: false, notificationCenter: true })
+  await expect(canDisplayNotifications()).resolves.toBe(true)
+})
 
 it('completes foreground presentation and opens, then removes both subscriptions', async () => {
   const unsubscribe = listenForNotifications()

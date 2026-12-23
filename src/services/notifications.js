@@ -1,4 +1,4 @@
-import { Platform } from 'react-native'
+import { NativeModules, Platform } from 'react-native'
 import { Notifications } from 'react-native-notifications'
 import { getCurrentAccountId, getData, storeData } from './database'
 
@@ -28,7 +28,15 @@ const getNotificationPrefs = async (uid) => {
 const saveNotificationPrefs = (prefs, uid) =>
   storeData(NOTIFICATION_PREFS_KEY, JSON.stringify(prefs), uid)
 
-const registerNotifications = () => Notifications.registerRemoteNotifications()
+const registerNotifications = () => Platform.OS === 'ios'
+  ? NativeModules.TravelFitLocalNotifications.requestPermission()
+  : Notifications.registerRemoteNotifications()
+
+const canDisplayNotifications = async () => {
+  if (Platform.OS !== 'ios') return true
+  const { alert, notificationCenter, lockScreen } = await Notifications.ios.checkPermissions()
+  return !!(alert || notificationCenter || lockScreen)
+}
 const clearNotifications = () => {
   try {
     Notifications.ios.cancelAllLocalNotifications()
@@ -87,6 +95,7 @@ export {
   getNotificationPrefs,
   saveNotificationPrefs,
   registerNotifications,
+  canDisplayNotifications,
   clearNotifications,
   isInQuietHours,
   listenForNotifications

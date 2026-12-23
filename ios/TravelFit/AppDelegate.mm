@@ -1,13 +1,15 @@
 #import "AppDelegate.h"
 
 #import <React/RCTBridge.h>
+#import <React/RCTBridgeModule.h>
 #import <React/RCTBundleURLProvider.h>
 #import <React/RCTRootView.h>
+#import <UserNotifications/UserNotifications.h>
 
 #import <React/RCTAppSetupUtils.h>
 #import <Firebase.h>
 #import "RNSplashScreen.h"
-#import "RCTAppleHealthKit.h"
+#import "RCTAppleHealthKit+Methods_Fitness.h"
 #import "RNNotifications.h"
 
 #if RCT_NEW_ARCH_ENABLED
@@ -30,6 +32,30 @@ static NSString *const kRNConcurrentRoot = @"concurrentRoot";
 }
 @end
 #endif
+
+// These alerts are generated on-device. The library's remote registration API
+// also requests an APNs token, which this app neither uses nor has entitlement for.
+@interface TravelFitLocalNotifications : NSObject <RCTBridgeModule>
+@end
+
+@implementation TravelFitLocalNotifications
+RCT_EXPORT_MODULE();
+
++ (BOOL)requiresMainQueueSetup { return NO; }
+
+RCT_EXPORT_METHOD(requestPermission:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+{
+  UNAuthorizationOptions options = UNAuthorizationOptionAlert | UNAuthorizationOptionSound;
+  [[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:options
+      completionHandler:^(BOOL granted, NSError *error) {
+    if (error) {
+      reject(@"notification-permission", @"Could not request notification permission.", error);
+    } else {
+      resolve(@(granted));
+    }
+  }];
+}
+@end
 
 @implementation AppDelegate
 
@@ -63,7 +89,13 @@ static NSString *const kRNConcurrentRoot = @"concurrentRoot";
   self.window.rootViewController = rootViewController;
   [self.window makeKeyAndVisible];
   [RNSplashScreen show];
-  [[RCTAppleHealthKit new] initializeBackgroundObservers:bridge];
+  // The library's catch-all initializer subscribes to unrelated clinical and
+  // fitness types. Register only steps and let NativeEventEmitter manage listeners.
+  if ([HKHealthStore isHealthDataAvailable]) {
+    RCTAppleHealthKit *health = [bridge moduleForClass:[RCTAppleHealthKit class]];
+    [health _initializeHealthStore];
+    [health fitness_registerObserver:@"StepCount" bridge:bridge hasListeners:NO];
+  }
   [RNNotifications startMonitorNotifications];
   return YES;
 }
@@ -97,18 +129,6 @@ static NSString *const kRNConcurrentRoot = @"concurrentRoot";
 #else
   return [[NSBundle mainBundle] URLForResource:@"main" withExtension:@"jsbundle"];
 #endif
-}
-
-- (void)application:(UIApplication *)application didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken {
-  [RNNotifications didRegisterForRemoteNotificationsWithDeviceToken:deviceToken];
-}
-
-- (void)application:(UIApplication *)application didFailToRegisterForRemoteNotificationsWithError:(NSError *)error {
-  [RNNotifications didFailToRegisterForRemoteNotificationsWithError:error];
-}
-
-- (void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo fetchCompletionHandler:(void (^)(UIBackgroundFetchResult result))completionHandler {
-  [RNNotifications didReceiveBackgroundNotification:userInfo withCompletionHandler:completionHandler];
 }
 
 #if RCT_NEW_ARCH_ENABLED

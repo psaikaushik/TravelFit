@@ -1,7 +1,7 @@
 import { Alert, Platform } from 'react-native'
 import database from '@react-native-firebase/database'
 import auth from '@react-native-firebase/auth'
-import { clearLocalAccountData, getCurrentAccountId, setUserData } from './database'
+import { clearLocalAccountData, getCurrentAccountId, getUserData, setUserData } from './database'
 import { deleteAccount } from './api'
 import { checkFlow } from './helpers'
 import { clearNotifications } from './notifications'
@@ -33,7 +33,21 @@ export const finishPendingAccountDeletion = async (uid) => {
   } catch {
     throw Object.assign(new Error('An interrupted deletion is pending.'), { code: 'account/deletion-pending' })
   }
+  await finishLocalDeletion(uid)
+  return true
+}
 
+const clearSignedOutAlerts = () => {
+  if (Platform.OS !== 'ios') return true
+  try {
+    clearNotifications()
+    return true
+  } catch {
+    return false
+  }
+}
+
+const finishLocalDeletion = async (uid) => {
   let localCleared = true
   try {
     await clearLocalAccountData(uid)
@@ -42,18 +56,11 @@ export const finishPendingAccountDeletion = async (uid) => {
   }
   if (getCurrentAccountId() === uid) await auth().signOut()
   if (!getCurrentAccountId()) {
-    if (Platform.OS === 'ios') {
-      try {
-        clearNotifications()
-      } catch {
-        localCleared = false
-      }
-    }
+    if (!clearSignedOutAlerts()) localCleared = false
     Alert.alert('Account deleted', localCleared
       ? 'TravelFit finished deleting your account.'
       : 'TravelFit deleted your account. Removing the app clears any remaining local data.')
   }
-  return true
 }
 
 // An interrupted signup can leave a Firebase Auth user without a profile.
@@ -62,8 +69,10 @@ export const cacheAccountProfile = async (user, name = user.displayName) => {
   try {
     profile = await getProfile(user.uid)
     if (!profile?.name) {
+      // Apple and existing Auth accounts can supply names outside the database limits.
+      const displayName = name?.trim()
       profile = {
-        name: name?.trim() || 'TravelFit Walker',
+        name: displayName && displayName.length <= 100 ? displayName : 'TravelFit Walker',
         email: user.email || profile?.email || '',
         createdTime: profile?.createdTime || user.metadata?.creationTime || new Date().toISOString()
       }
@@ -83,6 +92,40 @@ export const getAccountEntryRoute = async (user, name) => {
   }
   const route = await checkFlow(user)
   return getCurrentAccountId() === user.uid ? route : null
+}
+
+export const getInitialRoute = async (user) => {
+  if (!user) return checkFlow(user)
+  const { uid } = user
+  const cached = await getUserData(uid)
+  if (getCurrentAccountId() !== uid) return null
+
+  // The request may have reached Firebase even if the app never got a response.
+  // Only the server marker authorizes a retry. A local flag just forces a check.
+  if (cached.deletionPending) {
+    try {
+      await user.reload()
+    } catch (error) {
+      if (error.code === 'auth/user-not-found') {
+        await finishLocalDeletion(uid)
+        return getCurrentAccountId() ? null : 'Welcome'
+      }
+      if (error.code === 'auth/user-token-expired' || error.code === 'auth/invalid-user-token') {
+        if (getCurrentAccountId() === uid) await auth().signOut()
+        if (getCurrentAccountId()) return null
+        if (!clearSignedOutAlerts()) {
+          Alert.alert('Signed out', 'Some TravelFit alerts may remain in Notification Center.')
+        }
+        return 'Welcome'
+      }
+      throw error
+    }
+    if (getCurrentAccountId() !== uid) return null
+    return getAccountEntryRoute(user)
+  }
+  if (!cached.name) return getAccountEntryRoute(user)
+  const route = await checkFlow(user)
+  return getCurrentAccountId() === uid ? route : null
 }
 
 export const updateProfile = async (data) =>

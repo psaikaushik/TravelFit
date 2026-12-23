@@ -14,6 +14,12 @@ if ARGV == ['--simulator']
     abort 'Run scripts/configure-ios-simulator-fixtures.py first.'
   end
 
+  # Only the disposable simulator host may enable the demo JavaScript fixture.
+  guard_path = 'TravelFitUITests/TravelFitSimulatorGuard.m'
+  guard = project.main_group.files.find { |file| file.path == guard_path }
+  guard ||= project.main_group.new_file(guard_path)
+  app.source_build_phase.add_file_reference(guard, true)
+
   # Xcode embeds these as simulated entitlements and signs the host app separately.
   app.build_configurations.each do |configuration|
     configuration.build_settings.merge!(

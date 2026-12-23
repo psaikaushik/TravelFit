@@ -1,5 +1,5 @@
-import React, { useState, useCallback, useRef } from 'react'
-import { SafeAreaView, StatusBar } from 'react-native'
+import React, { useState, useCallback, useEffect, useRef } from 'react'
+import { AppState, Linking, SafeAreaView, StatusBar } from 'react-native'
 import {
   Box,
   Text,
@@ -16,6 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import BackSVG from '../assets/icons/back.svg'
 import { getCurrentAccountId } from '../services/database'
 import {
+  canDisplayNotifications,
   clearNotifications,
   getNotificationPrefs,
   registerNotifications,
@@ -36,6 +37,20 @@ const NotificationSettings = () => {
     { enabled: !!uid }
   )
 
+  const { data: canDisplay, refetch: refreshPermission } = useQuery(
+    ['notification-permission', uid],
+    canDisplayNotifications,
+    { enabled: !!uid && !!prefs?.enabled && !saving, retry: false }
+  )
+
+  useEffect(() => {
+    if (!prefs?.enabled || saving) return
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && getCurrentAccountId() === uid) void refreshPermission()
+    })
+    return () => listener.remove()
+  }, [prefs?.enabled, refreshPermission, saving, uid])
+
   const updatePref = useCallback(
     async (key, value) => {
       if (!uid || getCurrentAccountId() !== uid || saveInFlight.current || prefs[key] === value) return
@@ -49,10 +64,12 @@ const NotificationSettings = () => {
         queryClient.setQueryData(['notification-prefs', uid], updated)
         if (key === 'enabled') {
           try {
-            if (value) registerNotifications()
+            if (value) await registerNotifications()
             else clearNotifications()
           } catch {
-            toast.show({ status: 'error', description: 'Preference saved. Check notification permissions in iOS Settings.' })
+            if (getCurrentAccountId() === uid) {
+              toast.show({ status: 'error', description: 'Preference saved. Check notification permissions in iOS Settings.' })
+            }
           }
         }
       } catch {
@@ -121,6 +138,22 @@ const NotificationSettings = () => {
               />
             </HStack>
           </Box>
+
+          {prefs.enabled && !saving && canDisplay === false && (
+            <Box bg="white" borderRadius="16px" p="20px">
+              <Text color="gray.700">iOS is blocking TravelFit alerts. Allow notifications in Settings to receive them.</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open iOS Settings"
+                py="12px"
+                onPress={() => Linking.openSettings().catch(() => {
+                  toast.show({ status: 'error', description: 'Open Settings, then Notifications, then TravelFit.' })
+                })}
+              >
+                <Text fontWeight="600" color="primary.400">Open iOS Settings</Text>
+              </Pressable>
+            </Box>
+          )}
 
           {/* Individual Toggles */}
           <Box

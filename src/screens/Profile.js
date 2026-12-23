@@ -5,7 +5,7 @@ import { appleAuth } from '@invertase/react-native-apple-authentication'
 import { Button, Container, Text, useToast, Box, VStack, HStack, Pressable, ScrollView } from 'native-base'
 import auth from '@react-native-firebase/auth'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { clearLocalAccountData, getUserData } from '../services/database'
+import { clearLocalAccountData, getUserData, setUserData } from '../services/database'
 import { deleteAccount } from '../services/api'
 import { authErrorMessage } from '../services/authErrors'
 import { clearNotifications } from '../services/notifications'
@@ -86,7 +86,17 @@ const Profile = () => {
       }
       await user.getIdToken(true)
       if (auth().currentUser?.uid !== user.uid) return
-      await deleteAccount(user.uid)
+      // A crash after the call starts must not restore a deleted cached profile.
+      await setUserData({ ...profile, deletionPending: true }, user.uid)
+      if (auth().currentUser?.uid !== user.uid) return
+      try {
+        await deleteAccount(user.uid)
+      } catch (error) {
+        if (error.code === 'functions/failed-precondition' && profile) {
+          await setUserData(profile, user.uid)
+        }
+        throw error
+      }
       try {
         await clearLocalAccountData(user.uid)
       } catch {
