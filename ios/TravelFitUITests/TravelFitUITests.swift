@@ -237,11 +237,18 @@ final class TravelFitUITests: XCTestCase {
 
     private func startFirstRoute(_ identifier: String) {
         tap(identifier, in: "routes-list")
+        let title = element("trip-map-title")
+        if title.waitForExistence(timeout: 10) { return }
+
+        // The password sheet can consume the first tap. Retry only when we
+        // are still on the initial picker and its start button is enabled.
+        _ = dismissPasswordSavePromptIfPresent()
         let button = element(identifier)
-        if !element("trip-map-title").waitForExistence(timeout: 6), button.exists && button.isEnabled {
-            // An iOS password sheet can consume a tap as it dismisses.
-            tap(identifier, in: "routes-list")
+        if !title.exists && !element("routes-back").exists &&
+            button.exists && button.isEnabled && button.isHittable {
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
+        assertVisible("trip-map-title", waiting: 45)
     }
 
     private func assertMapStepCount(_ expected: String) {

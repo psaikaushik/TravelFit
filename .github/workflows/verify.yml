@@ -59,7 +59,7 @@ jobs:
       github.ref == 'refs/heads/release/testflight' ||
       github.ref == 'refs/heads/master' ||
       (github.ref == 'refs/heads/release/fitness-recovery' && !inputs.ios_device_archive)
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 75
     env:
       RCT_NO_LAUNCH_PACKAGER: "1"
@@ -104,8 +104,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ios/Pods
-          key: travelfit-installed-pods-macos26-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'Gemfile.lock', 'ios/Podfile.lock', 'ios/TravelFit.xcodeproj/project.pbxproj') }}
-          restore-keys: travelfit-installed-pods-macos26-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
+          key: travelfit-installed-pods-macos15-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'Gemfile.lock', 'ios/Podfile.lock', 'ios/TravelFit.xcodeproj/project.pbxproj') }}
+          restore-keys: travelfit-installed-pods-macos15-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
       - name: Install locked iOS dependencies
         working-directory: ios
         run: bundle exec pod install --deployment
@@ -138,8 +138,8 @@ jobs:
           path: |
             ${{ runner.temp }}/travelfit-derived-data/Build
             ${{ runner.temp }}/travelfit-derived-data/ModuleCache.noindex
-          key: travelfit-native-macos26-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'ios/Podfile.lock') }}-${{ github.sha }}
-          restore-keys: travelfit-native-macos26-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'ios/Podfile.lock') }}-
+          key: travelfit-native-macos15-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'ios/Podfile.lock') }}-${{ github.sha }}
+          restore-keys: travelfit-native-macos15-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'ios/Podfile.lock') }}-
       - name: Build the Release app with Xcode simulator keychain entitlements
         id: simulator-build
         timeout-minutes: 30
@@ -192,7 +192,13 @@ jobs:
                         elif test("synthesize event"; "i") then "input event synthesis"
                         elif test("matching snapshot"; "i") then "accessibility snapshot"
                         elif test("AX loaded notification"; "i") then "accessibility startup"
-                        else empty end ]}' 2>/dev/null ||
+                        elif test("Expected [0-9]+ steps"; "i") then "step count"
+                        elif test("crashed|terminated|process exited"; "i") then "app or test runner exit"
+                        elif test("timeout|timed out|time allowance"; "i") then "timeout"
+                        elif test("snapshot|accessibility"; "i") then "accessibility"
+                        elif test("alert|interruption"; "i") then "dialog"
+                        elif test("hittable|tap|interact"; "i") then "interaction"
+                        else "unclassified" end ]}' 2>/dev/null ||
               echo 'Simulator test counts are unavailable.'
           fi
       - uses: actions/upload-artifact@v4
