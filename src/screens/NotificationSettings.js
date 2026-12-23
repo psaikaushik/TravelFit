@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
-import { AppState, Linking, SafeAreaView, StatusBar } from 'react-native'
+import { AppState, Linking, Pressable as NativePressable, SafeAreaView, StatusBar, View } from 'react-native'
 import {
   Box,
   Text,
@@ -22,6 +22,36 @@ import {
   registerNotifications,
   saveNotificationPrefs
 } from '../services/notifications'
+
+// One touch target and one accessible switch for the whole row. Reflect the
+// saved preference even if iOS has denied delivery for the app.
+const AlertToggle = ({ testID, label, title, hint, checked, disabled, onChange }) => {
+  const toggle = () => !disabled && onChange(!checked)
+  return (
+    <NativePressable
+      accessible
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
+      testID={testID}
+      onPress={toggle}
+      onAccessibilityTap={toggle}
+      style={({ pressed }) => ({ minHeight: 48, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
+    >
+      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <HStack justifyContent="space-between" alignItems="center">
+          <VStack flex="1" mr="12px">
+            <Text fontSize="16px" fontWeight="600">{title}</Text>
+            <Text fontSize="13px" color="gray.600" mt="2px">{hint}</Text>
+          </VStack>
+          <Switch isChecked={checked} isDisabled={disabled} />
+        </HStack>
+      </View>
+    </NativePressable>
+  )
+}
 
 const NotificationSettings = () => {
   const { goBack } = useNavigation()
@@ -122,26 +152,18 @@ const NotificationSettings = () => {
         <VStack space="4" pb="40px">
           {/* Master Toggle */}
           <Box bg="white" borderRadius="16px" p="20px">
-            <HStack justifyContent="space-between" alignItems="center">
-              <VStack flex="1" mr="12px">
-                <Text fontSize="16px" fontWeight="600">
-                  All Notifications
-                </Text>
-                <Text fontSize="13px" color="gray.500" mt="2px">
-                  Allow achievement alerts. Manage device permissions in iOS Settings.
-                </Text>
-              </VStack>
-              <Switch
-                isChecked={prefs.enabled}
-                isDisabled={saving}
-                onToggle={(value) => updatePref('enabled', value)}
-                testID="notifications-master"
-                accessibilityLabel="Toggle all notifications"
-              />
-            </HStack>
+            <AlertToggle
+              testID="notifications-master"
+              title="All Notifications"
+              label="Toggle all notifications"
+              hint="Allow achievement alerts. Manage device permissions in iOS Settings."
+              checked={prefs.enabled}
+              disabled={saving}
+              onChange={(value) => updatePref('enabled', value)}
+            />
           </Box>
 
-          {prefs.enabled && !saving && canDisplay === false && (
+          {prefs.enabled && canDisplay === false && (
             <Box bg="white" borderRadius="16px" p="20px">
               <Text color="gray.700">iOS is blocking TravelFit alerts. Allow notifications in Settings to receive them.</Text>
               <Pressable
@@ -166,43 +188,24 @@ const NotificationSettings = () => {
             opacity={prefs.enabled ? 1 : 0.5}
           >
             <VStack space="5">
-              {/* Milestone Alerts */}
-              <HStack justifyContent="space-between" alignItems="center">
-                <VStack flex="1" mr="12px">
-                  <Text fontSize="16px" fontWeight="600">
-                    Milestone Alerts
-                  </Text>
-                  <Text fontSize="13px" color="gray.500" mt="2px">
-                    Notify when you reach a landmark
-                  </Text>
-                </VStack>
-                <Switch
-                  isChecked={prefs.milestoneAlerts}
-                  onToggle={(value) => updatePref('milestoneAlerts', value)}
-                  isDisabled={saving || !prefs.enabled}
-                  testID="notifications-milestones"
-                  accessibilityLabel="Toggle milestone alerts"
-                />
-              </HStack>
-
-              {/* Daily Goal Alerts */}
-              <HStack justifyContent="space-between" alignItems="center">
-                <VStack flex="1" mr="12px">
-                  <Text fontSize="16px" fontWeight="600">
-                    Daily Goal Alerts
-                  </Text>
-                  <Text fontSize="13px" color="gray.500" mt="2px">
-                    Notify when you reach your step goal
-                  </Text>
-                </VStack>
-                <Switch
-                  isChecked={prefs.dailyGoalReminder}
-                  onToggle={(value) => updatePref('dailyGoalReminder', value)}
-                  isDisabled={saving || !prefs.enabled}
-                  testID="notifications-goal"
-                  accessibilityLabel="Toggle daily goal alerts"
-                />
-              </HStack>
+              <AlertToggle
+                testID="notifications-milestones"
+                title="Milestone Alerts"
+                label="Toggle milestone alerts"
+                hint="Notify when you reach a landmark"
+                checked={prefs.milestoneAlerts}
+                disabled={saving || !prefs.enabled}
+                onChange={(value) => updatePref('milestoneAlerts', value)}
+              />
+              <AlertToggle
+                testID="notifications-goal"
+                title="Daily Goal Alerts"
+                label="Toggle daily goal alerts"
+                hint="Notify when you reach your step goal"
+                checked={prefs.dailyGoalReminder}
+                disabled={saving || !prefs.enabled}
+                onChange={(value) => updatePref('dailyGoalReminder', value)}
+              />
             </VStack>
           </Box>
 

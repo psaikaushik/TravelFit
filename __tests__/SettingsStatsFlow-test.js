@@ -1,5 +1,5 @@
 import React from 'react'
-import { AppState, Linking } from 'react-native'
+import { AppState, Linking, Pressable as NativePressable } from 'react-native'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import moment from 'moment'
 import renderer, { act } from 'react-test-renderer'
@@ -48,7 +48,7 @@ const defaults = {
   quietHoursEnd: 7
 }
 const findSwitch = (tree, label) =>
-  tree.root.findAllByType('Switch').find(({ props }) => props.accessibilityLabel === label)
+  tree.root.findAllByType(NativePressable).find(({ props }) => props.accessibilityLabel === label)
 const flush = () => new Promise((resolve) => setTimeout(resolve, 20))
 const render = async (Screen) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, cacheTime: 0 } } })
@@ -76,14 +76,14 @@ test('master preference enables native registration, saves event preferences and
   tree = await render(NotificationSettings)
   const master = () => findSwitch(tree, 'Toggle all notifications')
   const milestones = () => findSwitch(tree, 'Toggle milestone alerts')
-  expect(master().props.isChecked).toBe(false)
-  expect(milestones().props.isDisabled).toBe(true)
-  await act(async () => { await master().props.onToggle(true) })
+  expect(master().props.accessibilityState.checked).toBe(false)
+  expect(milestones().props.disabled).toBe(true)
+  await act(async () => { await master().props.onPress() })
   expect(registerNotifications).toHaveBeenCalledTimes(1)
-  expect(milestones().props.isDisabled).toBe(false)
-  await act(async () => { await milestones().props.onToggle(false) })
+  expect(milestones().props.disabled).toBe(false)
+  await act(async () => { await milestones().props.onPress() })
   expect(saveNotificationPrefs).toHaveBeenLastCalledWith({ ...defaults, enabled: true, milestoneAlerts: false }, 'walker')
-  await act(async () => { await master().props.onToggle(false) })
+  await act(async () => { await master().props.onPress() })
   expect(clearNotifications).toHaveBeenCalledTimes(1)
   expect(saveNotificationPrefs).toHaveBeenLastCalledWith({ ...defaults, enabled: false, milestoneAlerts: false }, 'walker')
 })
@@ -92,8 +92,8 @@ test('notification storage failure restores the previous setting and keeps nativ
   saveNotificationPrefs.mockRejectedValueOnce(new Error('Storage unavailable'))
   tree = await render(NotificationSettings)
   const master = () => findSwitch(tree, 'Toggle all notifications')
-  await act(async () => { await master().props.onToggle(true) })
-  expect(master().props.isChecked).toBe(false)
+  await act(async () => { await master().props.onPress() })
+  expect(master().props.accessibilityState.checked).toBe(false)
   expect(registerNotifications).not.toHaveBeenCalled()
   expect(mockToast.show).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }))
 })
@@ -105,7 +105,7 @@ test('a denied alert prompt offers iOS Settings and rechecks permission on retur
   tree = await render(NotificationSettings)
   const master = () => findSwitch(tree, 'Toggle all notifications')
   const settingsButtons = () => tree.root.findAllByProps({ accessibilityLabel: 'Open iOS Settings' })
-  await act(async () => { await master().props.onToggle(true) })
+  await act(async () => { await master().props.onPress() })
   await act(flush)
   expect(settingsButtons()).toHaveLength(1)
   await act(async () => { await settingsButtons()[0].props.onPress() })
@@ -114,7 +114,7 @@ test('a denied alert prompt offers iOS Settings and rechecks permission on retur
   await act(async () => { AppState.addEventListener.mock.calls[0][1]('active') })
   await act(flush)
   expect(settingsButtons()).toHaveLength(0)
-  expect(master().props.isChecked).toBe(true)
+  expect(master().props.accessibilityState.checked).toBe(true)
 })
 
 test('month statistics include today and yesterday, plus the earlier four weeks', async () => {
@@ -151,9 +151,9 @@ test('native registration failure leaves the saved preference visible', async ()
   registerNotifications.mockImplementation(() => { throw new Error('Native service unavailable') })
   tree = await render(NotificationSettings)
   const master = () => findSwitch(tree, 'Toggle all notifications')
-  await act(async () => { await master().props.onToggle(true) })
+  await act(async () => { await master().props.onPress() })
   expect(saveNotificationPrefs).toHaveBeenCalledWith({ ...defaults, enabled: true }, 'walker')
-  expect(master().props.isChecked).toBe(true)
+  expect(master().props.accessibilityState.checked).toBe(true)
   expect(mockToast.show).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringMatching(/Preference saved/) }))
 })
 
@@ -163,16 +163,16 @@ test('an in-flight preference write disables switches and ignores a duplicate to
   tree = await render(NotificationSettings)
   const master = () => findSwitch(tree, 'Toggle all notifications')
   let toggling
-  act(() => { toggling = master().props.onToggle(true) })
-  expect(master().props.isDisabled).toBe(true)
-  await act(async () => { await master().props.onToggle(true) })
+  act(() => { toggling = master().props.onPress() })
+  expect(master().props.disabled).toBe(true)
+  await act(async () => { await master().props.onPress() })
   expect(saveNotificationPrefs).toHaveBeenCalledTimes(1)
   await act(async () => {
     finishSave()
     await toggling
   })
-  expect(master().props.isDisabled).toBe(false)
-  expect(master().props.isChecked).toBe(true)
+  expect(master().props.disabled).toBe(false)
+  expect(master().props.accessibilityState.checked).toBe(true)
 })
 
 test('account switch during a preference write does not alter replacement cache or register notifications', async () => {
@@ -182,7 +182,7 @@ test('account switch during a preference write does not alter replacement cache 
   const client = tree.root.findByType(QueryClientProvider).props.client
   const master = () => findSwitch(tree, 'Toggle all notifications')
   let toggling
-  act(() => { toggling = master().props.onToggle(true) })
+  act(() => { toggling = master().props.onPress() })
   expect(saveNotificationPrefs).toHaveBeenCalledWith({ ...defaults, enabled: true }, 'walker')
   mockUid = 'replacement'
   client.setQueryData(['notification-prefs', mockUid], { ...defaults })
@@ -193,5 +193,36 @@ test('account switch during a preference write does not alter replacement cache 
   })
   expect(registerNotifications).not.toHaveBeenCalled()
   expect(client.getQueryData(['notification-prefs', 'replacement'])).toEqual(defaults)
-  expect(master().props.isChecked).toBe(false)
+  expect(master().props.accessibilityState.checked).toBe(false)
+})
+
+test('alert rows remain stable and persist both choices after iOS denies delivery', async () => {
+  registerNotifications.mockResolvedValue(false)
+  canDisplayNotifications.mockResolvedValue(false)
+  tree = await render(NotificationSettings)
+  const milestones = () => findSwitch(tree, 'Toggle milestone alerts')
+  const goal = () => findSwitch(tree, 'Toggle daily goal alerts')
+  const blocked = () => tree.root.findAllByProps({ testID: 'notifications-system-settings' })
+  await act(async () => { await milestones().props.onPress() })
+  expect(saveNotificationPrefs).not.toHaveBeenCalled()
+  await act(async () => { await findSwitch(tree, 'Toggle all notifications').props.onPress() })
+  await act(flush)
+  expect(blocked()).toHaveLength(1)
+  let finish
+  saveNotificationPrefs.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  let saving
+  act(() => { saving = milestones().props.onPress() })
+  expect(blocked()).toHaveLength(1)
+  expect(goal().props.disabled).toBe(true)
+  await act(async () => {
+    finish()
+    await saving
+  })
+  expect(milestones().props.accessibilityState).toEqual({ checked: false, disabled: false })
+  await act(async () => { await goal().props.onAccessibilityTap() })
+  expect(saveNotificationPrefs).toHaveBeenLastCalledWith({
+    ...defaults, enabled: true, milestoneAlerts: false, dailyGoalReminder: false
+  }, 'walker')
+  expect(goal().props.accessibilityState).toEqual({ checked: false, disabled: false })
+  expect(blocked()).toHaveLength(1)
 })

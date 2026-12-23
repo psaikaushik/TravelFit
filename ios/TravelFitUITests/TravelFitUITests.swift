@@ -368,8 +368,9 @@ final class TravelFitUITests: XCTestCase {
             return (value as? String) == (on ? "1" : "0")
         }
         let expectation = XCTNSPredicateExpectation(predicate: matches, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed,
-                       "Expected \(identifier) to display the saved notification preference")
+        let result = XCTWaiter.wait(for: [expectation], timeout: timeout)
+        if result != .completed { attach("Screen waiting for \(identifier) to be \(on ? "on" : "off")") }
+        XCTAssertEqual(result, .completed, "Expected \(identifier) to display \(on ? "on" : "off")")
     }
 
     private func checkNotificationSettings() {
