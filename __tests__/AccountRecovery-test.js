@@ -3,7 +3,7 @@ import { deleteAccount } from '../src/services/api'
 import { clearLocalAccountData, getCurrentAccountId, getUserData, setUserData } from '../src/services/database'
 import { checkFlow } from '../src/services/helpers'
 import { clearNotifications } from '../src/services/notifications'
-import { getAccountEntryRoute, getInitialRoute } from '../src/services/users'
+import { finishPendingAccountDeletion, getAccountEntryRoute, getInitialRoute } from '../src/services/users'
 
 const mockRef = jest.fn()
 const mockSignOut = jest.fn()
@@ -34,7 +34,10 @@ beforeEach(() => {
   mockSignOut.mockImplementation(async () => { getCurrentAccountId.mockReturnValue(undefined) })
 })
 
-afterEach(() => jest.restoreAllMocks())
+afterEach(() => {
+  jest.useRealTimers()
+  jest.restoreAllMocks()
+})
 
 test('a normal relaunch can restore the saved trip without a network connection', async () => {
   getUserData.mockResolvedValue(profile)
@@ -172,4 +175,42 @@ test('deletion finishing after an account switch leaves the new session alone', 
   expect(mockSignOut).not.toHaveBeenCalled()
   expect(clearNotifications).not.toHaveBeenCalled()
   expect(Alert.alert).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['profile', () => getAccountEntryRoute(user), null],
+  ['Apple deletion precheck', () => finishPendingAccountDeletion(user.uid), true]
+])('a stalled %s read times out and ignores the late response', async (_, lookup, delayedValue) => {
+  jest.useFakeTimers()
+  let finish
+  const request = new Promise(resolve => { finish = resolve })
+  const set = jest.fn()
+  mockRef.mockReturnValue({ once: () => request, set })
+
+  const pending = lookup()
+  jest.advanceTimersByTime(15000)
+  await expect(pending).rejects.toMatchObject({ code: 'auth/network-request-failed' })
+  finish({ val: () => delayedValue })
+  await request
+
+  expect(set).not.toHaveBeenCalled()
+  expect(setUserData).not.toHaveBeenCalled()
+  expect(checkFlow).not.toHaveBeenCalled()
+  expect(deleteAccount).not.toHaveBeenCalled()
+  expect(mockSignOut).not.toHaveBeenCalled()
+})
+
+test('a missing profile read for a superseded account cannot start a write or navigation', async () => {
+  const set = jest.fn()
+  mockRef.mockReturnValue({
+    set,
+    once: async () => {
+      getCurrentAccountId.mockReturnValue('other')
+      return { val: () => null }
+    }
+  })
+  await expect(getAccountEntryRoute(user)).resolves.toBeNull()
+  expect(set).not.toHaveBeenCalled()
+  expect(setUserData).not.toHaveBeenCalled()
+  expect(checkFlow).not.toHaveBeenCalled()
 })

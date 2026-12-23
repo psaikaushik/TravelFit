@@ -21,6 +21,15 @@ PRIVACY_KEYS = {
     "NSPrivacyCollectedDataTypes": list,
     "NSPrivacyAccessedAPITypes": list,
 }
+LINKED_ACCOUNT_TYPES = {
+    "NSPrivacyCollectedDataTypeName", "NSPrivacyCollectedDataTypeEmailAddress",
+    "NSPrivacyCollectedDataTypeUserID", "NSPrivacyCollectedDataTypeOtherDataTypes",
+}
+REQUIRED_API_REASONS = {
+    ("NSPrivacyAccessedAPICategoryUserDefaults", "CA92.1"),
+    ("NSPrivacyAccessedAPICategoryFileTimestamp", "C617.1"),
+    ("NSPrivacyAccessedAPICategorySystemBootTime", "35F9.1"),
+}
 
 
 def app_path(target):
@@ -48,17 +57,46 @@ def verify_staging_config(path, expected_project):
     verify_firebase_config(path, expected_project)
 
 
+def public_domain(host):
+    """Check DNS name syntax and reserved suffixes offline, without resolving hosts."""
+    try:
+        domain = host.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return False
+    labels = domain.split(".")
+    reserved = ("test", "invalid", "example", "localhost", "local", "internal",
+                "home.arpa", "example.com", "example.org", "example.net")
+    return (
+        len(domain) <= 253 and len(labels) >= 2
+        and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
+        and (re.fullmatch(r"[a-z]{2,}", labels[-1]) or labels[-1].startswith("xn--"))
+        and not any(domain == suffix or domain.endswith("." + suffix) for suffix in reserved)
+    )
+
+
 def verify_store_contact(contact):
     if not isinstance(contact, dict):
         raise ValueError("Missing public support details.")
-    email = contact.get("email") or ""
-    url = urlsplit(contact.get("privacyURL") or "")
-    if (not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", email)
-            or url.scheme != "https" or not url.hostname or "." not in url.hostname
+    message = "Set the monitored email and public HTTPS privacy URL in src/config/support.json."
+    email, address = contact.get("email"), contact.get("privacyURL")
+    if not isinstance(email, str) or not isinstance(address, str):
+        raise ValueError(message)
+    local, _, domain = email.partition("@")
+    if (len(email) > 254 or len(local) > 64
+            or not all(re.fullmatch(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+", atom)
+                       for atom in local.split("."))
+            or not public_domain(domain)
+            or re.search(r"[\s\x00-\x1f\x7f\\]", address)):
+        raise ValueError(message)
+    try:
+        url = urlsplit(address)
+        port = url.port  # Accessing port checks the range and rejects non-numeric values.
+    except ValueError:
+        raise ValueError(message) from None
+    if (url.scheme != "https" or not url.hostname or not public_domain(url.hostname)
             or url.username is not None or url.password is not None
-            or any(host.lower().rstrip(".").endswith((".test", ".invalid", ".example", "example.com", "example.org", "example.net"))
-                   for host in (email.split("@")[-1], url.hostname))):
-        raise ValueError("Set the monitored email and public HTTPS privacy URL in src/config/support.json.")
+            or url.netloc.endswith(":") or port == 0):
+        raise ValueError(message)
 
 
 def verify_firebase_config(path, expected_project):
@@ -150,10 +188,49 @@ def verify_manifest(path):
     for key, expected_type in PRIVACY_KEYS.items():
         if key in manifest and not isinstance(manifest[key], expected_type):
             raise ValueError(f"{path}: {key} must be a {expected_type.__name__}.")
+    return manifest
+
+
+def nonempty_strings(values):
+    return (isinstance(values, list) and bool(values)
+            and all(isinstance(value, str) and value.strip() for value in values))
+
+
+def verify_app_manifest(path):
+    manifest = verify_manifest(path)
+    if manifest.get("NSPrivacyTracking") is not False or manifest.get("NSPrivacyTrackingDomains"):
+        raise ValueError("TravelFit must declare tracking disabled and no tracking domains.")
+
+    accounts = set()
+    for item in manifest.get("NSPrivacyCollectedDataTypes", []):
+        if (not isinstance(item, dict) or not isinstance(item.get("NSPrivacyCollectedDataType"), str)
+                or not item["NSPrivacyCollectedDataType"].strip()
+                or not isinstance(item.get("NSPrivacyCollectedDataTypeLinked"), bool)
+                or item.get("NSPrivacyCollectedDataTypeTracking") is not False
+                or not nonempty_strings(item.get("NSPrivacyCollectedDataTypePurposes"))):
+            raise ValueError("Invalid TravelFit data collection declaration or tracking enabled.")
+        data_type = item["NSPrivacyCollectedDataType"]
+        if data_type in LINKED_ACCOUNT_TYPES:
+            if (not item["NSPrivacyCollectedDataTypeLinked"]
+                    or "NSPrivacyCollectedDataTypePurposeAppFunctionality" not in item["NSPrivacyCollectedDataTypePurposes"]):
+                raise ValueError(f"TravelFit must declare {data_type} linked for app functionality.")
+            accounts.add(data_type)
+    if accounts != LINKED_ACCOUNT_TYPES:
+        raise ValueError("The TravelFit privacy manifest is missing account data declarations.")
+
+    reasons = set()
+    for item in manifest.get("NSPrivacyAccessedAPITypes", []):
+        if (not isinstance(item, dict) or not isinstance(item.get("NSPrivacyAccessedAPIType"), str)
+                or not item["NSPrivacyAccessedAPIType"].strip()
+                or not nonempty_strings(item.get("NSPrivacyAccessedAPITypeReasons"))):
+            raise ValueError("Invalid TravelFit required reason API declaration.")
+        reasons.update((item["NSPrivacyAccessedAPIType"], reason) for reason in item["NSPrivacyAccessedAPITypeReasons"])
+    if not REQUIRED_API_REASONS <= reasons:
+        raise ValueError("The TravelFit privacy manifest is missing required API reasons.")
 
 
 def verify_privacy(app):
-    verify_manifest(app / "PrivacyInfo.xcprivacy")
+    verify_app_manifest(app / "PrivacyInfo.xcprivacy")
     firebase_manifests = [
         manifest for manifest in app.rglob("PrivacyInfo.xcprivacy")
         if any(

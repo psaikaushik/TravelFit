@@ -1,4 +1,5 @@
 import { AppState, DeviceEventEmitter, NativeModules, Platform } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import firebase from '@react-native-firebase/app'
 import auth from '@react-native-firebase/auth'
 import database from '@react-native-firebase/database'
@@ -20,6 +21,12 @@ if (
 auth().useEmulator('http://127.0.0.1:19099')
 database().useEmulator('127.0.0.1', 19000)
 functions().useEmulator('127.0.0.1', 19501)
+
+// The last launch exercises Skip with both accounts already deleted.
+// Queue only this key's removal before the router reads local storage.
+if (NativeModules.TravelFitSimulatorGuard.repeatIntro) {
+  void AsyncStorage.removeItem('onboarding_completed')
+}
 
 let healthConnected = false
 let stepCount = 1200

@@ -39,7 +39,7 @@ const AppleHealth = () => {
       if (!isCurrent()) return
 
       errorMessage = 'Could not save your Health preference. Try again.'
-      const settings = await getUserSettings(uid)
+      const settings = await getUserSettings(uid, { strict: true })
       if (!isCurrent()) return
       await setUserSettings({ ...settings, health, healthSetupCompleted: true }, uid)
       if (isCurrent()) {

@@ -1,13 +1,15 @@
-import React, { useState, useRef, useCallback } from 'react'
+import React, { useState, useRef, useCallback, useMemo } from 'react'
 import {
   SafeAreaView,
+  Pressable,
   StatusBar,
-  FlatList,
-  useWindowDimensions,
+  PanResponder,
+  ScrollView,
+  View,
   StyleSheet,
   Text
 } from 'react-native'
-import { Flex, Pressable, Box } from 'native-base'
+import { Flex, Box } from 'native-base'
 import { useNavigation } from '@react-navigation/native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 
@@ -26,69 +28,44 @@ const steps = [
 
 const Onboarding = () => {
   const [currentIndex, setCurrentIndex] = useState(0)
-  const flatListRef = useRef(null)
-  const { width } = useWindowDimensions()
-  const { navigate } = useNavigation()
+  const page = steps[currentIndex]
+  const { reset } = useNavigation()
+  const leaving = useRef(false)
 
-  const completeOnboarding = useCallback(async () => {
-    try {
-      await AsyncStorage.setItem('onboarding_completed', 'true')
-    } catch (error) {
-      console.log('Error saving onboarding status:', error)
+  const completeOnboarding = useCallback(() => {
+    if (leaving.current) return
+    leaving.current = true
+    // A slow or unavailable store may cause a repeat intro on the next
+    // launch. It must never prevent a walker from reaching sign-in.
+    void AsyncStorage.setItem('onboarding_completed', 'true').catch(() => {})
+    reset({ index: 0, routes: [{ name: 'Welcome' }] })
+  }, [reset])
+
+  // A button press must not depend on a later scroll/viewability event.
+  const handleNext = () => {
+    if (currentIndex < steps.length - 1) setCurrentIndex(currentIndex + 1)
+    else completeOnboarding()
+  }
+
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dx) > 15 && Math.abs(dx) > Math.abs(dy) * 2,
+    onPanResponderRelease: (_, { dx }) => {
+      if (Math.abs(dx) < 40) return
+      setCurrentIndex((index) => Math.min(steps.length - 1, Math.max(0, index + (dx < 0 ? 1 : -1))))
     }
-    navigate('Welcome')
-  }, [navigate])
+  }), [])
 
-  const handleNext = useCallback(() => {
-    if (currentIndex < steps.length - 1) {
-      flatListRef.current?.scrollToIndex({
-        index: currentIndex + 1,
-        animated: true
-      })
-    } else {
-      completeOnboarding()
-    }
-  }, [currentIndex, completeOnboarding])
-
-  const onViewableItemsChanged = useRef(({ viewableItems }) => {
-    if (viewableItems.length > 0) {
-      setCurrentIndex(viewableItems[0].index)
-    }
-  }).current
-
-  const viewabilityConfig = useRef({
-    viewAreaCoveragePercentThreshold: 50
-  }).current
-
-  const renderStep = useCallback(
-    ({ item }) => (
-      <Flex
-        width={width}
-        flex={1}
-        alignItems="center"
-        justifyContent="center"
-        px={8}
-      >
-        <Text style={styles.icon} accessible={false}>{item.icon}</Text>
-        <Text style={styles.title} accessibilityRole="header">{item.title}</Text>
-        <Text style={styles.description}>{item.description}</Text>
-      </Flex>
-    ),
-    [width]
-  )
-
-  const keyExtractor = useCallback((_, index) => index.toString(), [])
   const nextLabel = currentIndex === steps.length - 1 ? 'Get Started' : 'Next'
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#1A2225" />
 
-      <Flex direction="row" justifyContent="flex-end" px={5} pt={3}>
+      <Flex direction="row" justifyContent="flex-end" px={3}>
         <Pressable
+          style={styles.skipButton}
           onPress={completeOnboarding}
           onAccessibilityTap={completeOnboarding}
-          hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Skip"
           testID="onboarding-skip"
@@ -97,24 +74,13 @@ const Onboarding = () => {
         </Pressable>
       </Flex>
 
-      <FlatList
-        ref={flatListRef}
-        data={steps}
-        renderItem={renderStep}
-        keyExtractor={keyExtractor}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        bounces={false}
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={viewabilityConfig}
-        getItemLayout={(_, index) => ({
-          length: width,
-          offset: width * index,
-          index
-        })}
-        style={styles.flatList}
-      />
+      <View style={styles.container} {...swipe.panHandlers}>
+        <ScrollView key={currentIndex} contentContainerStyle={styles.page} bounces={false}>
+          <Text style={styles.icon} accessible={false}>{page.icon}</Text>
+          <Text style={styles.title} accessibilityRole="header" accessibilityLiveRegion="polite">{page.title}</Text>
+          <Text style={styles.description}>{page.description}</Text>
+        </ScrollView>
+      </View>
 
       <Box alignItems="center" mb={4}>
         <Flex direction="row" justifyContent="center" mb={6}>
@@ -134,6 +100,7 @@ const Onboarding = () => {
           onPress={handleNext}
           onAccessibilityTap={handleNext}
           accessibilityRole="button"
+          testID="onboarding-next"
           accessibilityLabel={nextLabel}
         >
           <Text style={styles.nextButtonText}>{nextLabel}</Text>
@@ -148,8 +115,17 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#1A2225'
   },
-  flatList: {
-    flex: 1
+  page: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 28
+  },
+  skipButton: {
+    minWidth: 64,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   skipText: {
     color: '#FFFFFF',

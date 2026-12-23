@@ -34,6 +34,33 @@ export const VIRTUAL_ROUTES = [
       { name: 'Seattle Aquarium', latitude: 47.6076, longitude: -122.3434 },
       { name: 'Pier 55', latitude: 47.6062, longitude: -122.3408 }
     ]
+  },
+  {
+    id: 'paris-seine',
+    title: 'Along the Seine',
+    city: 'Paris',
+    waypoints: [
+      { name: 'Eiffel Tower', latitude: 48.8584, longitude: 2.2945 },
+      { name: 'Pont Alexandre III', latitude: 48.8639, longitude: 2.3136 },
+      { name: 'Musée d’Orsay', latitude: 48.86, longitude: 2.3266 },
+      { name: 'Louvre Pyramid', latitude: 48.8606, longitude: 2.3376 },
+      { name: 'Notre-Dame', latitude: 48.853, longitude: 2.3499 },
+      { name: 'Jardin des Plantes', latitude: 48.843, longitude: 2.36 }
+    ]
+  },
+  {
+    id: 'london-thames',
+    title: 'London on the Thames',
+    city: 'London',
+    waypoints: [
+      { name: 'Battersea Park', latitude: 51.4791, longitude: -0.1569 },
+      { name: 'Battersea Power Station', latitude: 51.4817, longitude: -0.1445 },
+      { name: 'London Eye', latitude: 51.5033, longitude: -0.1196 },
+      { name: 'Tate Modern', latitude: 51.5076, longitude: -0.0994 },
+      { name: 'Tower Bridge', latitude: 51.5055, longitude: -0.0754 },
+      { name: 'Canary Wharf', latitude: 51.5054, longitude: -0.0235 },
+      { name: 'Cutty Sark', latitude: 51.4829, longitude: -0.0096 }
+    ]
   }
 ]
 

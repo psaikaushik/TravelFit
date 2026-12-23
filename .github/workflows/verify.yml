@@ -59,8 +59,9 @@ jobs:
       github.ref == 'refs/heads/release/testflight' ||
       github.ref == 'refs/heads/master' ||
       (github.ref == 'refs/heads/release/fitness-recovery' && !inputs.ios_device_archive)
-    runs-on: macos-15
-    timeout-minutes: 75
+    # Re-running a failed or unassigned job selects a different hosted pool.
+    runs-on: ${{ github.run_attempt != 2 && 'macos-15' || 'macos-15-intel' }}
+    timeout-minutes: 105
     env:
       RCT_NO_LAUNCH_PACKAGER: "1"
     defaults:
@@ -142,7 +143,7 @@ jobs:
           restore-keys: travelfit-native-macos15-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('package-lock.json', 'ios/Podfile.lock') }}-
       - name: Build the Release app with Xcode simulator keychain entitlements
         id: simulator-build
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: bash scripts/run-ios-simulator-e2e.sh build
       - name: Save native simulator build
         if: ${{ !cancelled() && steps.native-build.outputs.cache-hit != 'true' && (steps.simulator-build.outcome == 'success' || steps.simulator-build.outcome == 'failure') }}
@@ -157,7 +158,7 @@ jobs:
         timeout-minutes: 8
         run: bash scripts/run-ios-simulator-e2e.sh boot
       - name: Run TravelFit end to end in the Release simulator
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           FUNCTIONS_DISCOVERY_TIMEOUT: '60'
         run: |
@@ -262,8 +263,8 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.ios_device_archive &&
        inputs.ios_testflight_build_number == '' &&
        (github.ref == 'refs/heads/release/fitness-recovery' || github.ref == 'refs/heads/release/testflight'))
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: ${{ github.run_attempt != 2 && 'macos-26' || 'macos-26-intel' }}
+    timeout-minutes: 65
     env:
       RCT_NO_LAUNCH_PACKAGER: '1'
     defaults:
@@ -319,7 +320,7 @@ jobs:
           PY
           git diff --exit-code -- index.js ios/TravelFit/Info.plist
       - name: Archive the unsigned iPhone Release app
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
           xcodebuild -quiet archive \
             -workspace ios/TravelFit.xcworkspace -scheme TravelFit \
@@ -360,6 +361,9 @@ jobs:
     concurrency:
       group: travelfit-testflight
     runs-on: macos-26
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -379,6 +383,10 @@ jobs:
           test -n "$xcode"
           sudo xcode-select --switch "$xcode/Contents/Developer"
           xcodebuild -version
+      - name: Require all three checks on this commit before signing
+        env:
+          TRAVELFIT_CHECKS_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-release-run.py "$GITHUB_SHA"
       - name: Build and verify the signed staging IPA
         env:
           BUILD_NUMBER: ${{ inputs.ios_testflight_build_number }}

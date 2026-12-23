@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable as NativePressable, SafeAreaView, StatusBar, StyleSheet, Text as NativeText } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Flex, Pressable, ScrollView, Text, VStack, useToast } from 'native-base'
 import BackSVG from '../assets/icons/back.svg'
 import { buildCuratedTrip, VIRTUAL_ROUTES } from '../data/curatedRoutes'
@@ -16,19 +16,36 @@ const Trip = () => {
   const toast = useToast()
   const saving = useRef(false)
   const [selected, setSelected] = useState(null)
-  const { data: currentTrip, isLoading } = useQuery(['settings'], getUserSettings)
   const trips = useMemo(() => VIRTUAL_ROUTES.map(buildCuratedTrip), [])
-  const routesDisabled = isLoading || !!selected
+  const routesDisabled = !!selected
 
-  const startTrip = async (trip, uid) => {
-    if (getCurrentAccountId() !== uid || saving.current) return
+  const startTrip = async (trip, uid = getCurrentAccountId(), confirmedTrip) => {
+    if (!uid || getCurrentAccountId() !== uid || saving.current) return
     saving.current = true
     setSelected(trip.curatedRouteId)
 
     try {
-      const previous = await getUserSettings(uid)
+      const previous = await getUserSettings(uid, { strict: true })
       if (getCurrentAccountId() !== uid) return
-      if (hasActiveTrip(previous)) await archiveCurrentTrip(previous, uid)
+      if (hasActiveTrip(previous)) {
+        // The saved route may change while the picker or the alert is open.
+        const confirmed = confirmedTrip &&
+          confirmedTrip.curatedRouteId === previous.curatedRouteId &&
+          confirmedTrip.tripId === previous.tripId &&
+          confirmedTrip.startedTime === previous.startedTime
+        if (!previous.completed && !confirmed) {
+          Alert.alert(
+            'Start a new route?',
+            'Your current route will move to Trip History. Your new route starts at zero steps.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Start new route', onPress: () => startTrip(trip, uid, previous) }
+            ]
+          )
+          return
+        }
+        await archiveCurrentTrip(previous, uid)
+      }
       if (getCurrentAccountId() !== uid) return
 
       const startedTime = new Date().toISOString()
@@ -61,23 +78,6 @@ const Trip = () => {
     }
   }
 
-  const chooseTrip = (trip) => {
-    const uid = getCurrentAccountId()
-    if (!uid) return
-
-    if (!hasActiveTrip(currentTrip) || currentTrip.completed) {
-      return startTrip(trip, uid)
-    }
-    Alert.alert(
-      'Start a new route?',
-      'Your current route will move to Trip History. Your new route starts at zero steps.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Start new route', onPress: () => startTrip(trip, uid) }
-      ]
-    )
-  }
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#F3F3F6' }}>
       <StatusBar barStyle="dark-content" />
@@ -94,7 +94,7 @@ const Trip = () => {
         <VStack space="3">
           {trips.map((trip) => {
             const startingRoute = selected === trip.curatedRouteId
-            const activate = () => chooseTrip(trip)
+            const activate = () => startTrip(trip)
             return (
               <Flex key={trip.curatedRouteId} bg="white" borderRadius="16px" p="4">
                 <Flex bg="primary.400" borderRadius="12px" p="4">

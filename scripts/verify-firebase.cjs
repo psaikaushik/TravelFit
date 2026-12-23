@@ -59,11 +59,17 @@ function staleEmulatorToken(token) {
   return `${header}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.`
 }
 
-async function main() {
+async function installRules() {
+  // The iOS demo uses the project ID as its database namespace. The CLI
+  // may initially load rules only into its "-default-rtdb" namespace.
   const rulesUrl = new URL('/.settings/rules.json', databaseOrigin)
   rulesUrl.searchParams.set('ns', project)
   await request(rulesUrl, { method: 'PUT', token: 'owner', body: rules })
+  await databaseRecord('users', { status: 401 })
+}
 
+async function main() {
+  await installRules()
   const newAccount = await auth('signUp', { email, password, returnSecureToken: true })
   const secondEmail = `other-${tag}@example.invalid`
   const secondAccount = await auth('signUp', {
@@ -73,16 +79,22 @@ async function main() {
   })
   assert.ok(newAccount.localId)
   const uid = newAccount.localId
+  await auth('signUp', { email, password, returnSecureToken: true }, 400)
   const data = { name: 'Demo Walker', email, createdTime: new Date().toISOString() }
   await profile(uid, { method: 'PUT', token: newAccount.idToken, body: data })
   assert.deepEqual(await profile(uid, { token: newAccount.idToken }), data)
   await profile(uid, { token: secondAccount.idToken, status: 401 })
+  await profile(uid, { method: 'PUT', token: secondAccount.idToken, body: { ...data, name: 'Other' }, status: 401 })
+  await profile(uid, { method: 'PUT', token: newAccount.idToken, body: { ...data, steps: 1234 }, status: 401 })
+  await profile(uid, { method: 'DELETE', token: newAccount.idToken, status: 401 })
+  assert.deepEqual(await profile(uid, { token: newAccount.idToken }), data)
 
   await auth('sendOobCode', { requestType: 'PASSWORD_RESET', email })
   const { oobCodes } = await request(`${authOrigin}/emulator/v1/projects/${project}/oobCodes`)
   const reset = oobCodes.find((code) => code.email === email && code.requestType === 'PASSWORD_RESET')
   assert.ok(reset, 'Auth emulator issued a reset code for the demo address')
   await auth('resetPassword', { oobCode: reset.oobCode, newPassword: nextPassword })
+  await auth('resetPassword', { oobCode: reset.oobCode, newPassword: password }, 400)
   await auth('signInWithPassword', { email, password, returnSecureToken: true }, 400)
   const signedIn = await auth('signInWithPassword', {
     email, password: nextPassword, returnSecureToken: true
@@ -139,16 +151,44 @@ async function main() {
   assert.equal(await profile(uid, { token: 'owner' }), null)
   await auth('signInWithPassword', { email, password: nextPassword, returnSecureToken: true }, 400)
   await profile(uid, { method: 'PUT', token: signedIn.idToken, body: data, status: 401 })
-  console.log('Firebase emulator passed profile isolation, password reset, guarded deletion, and interrupted-deletion recovery.')
+
+  // Signing up again with the same address must start a separate account.
+  const replacement = await auth('signUp', { email, password, returnSecureToken: true })
+  assert.ok(replacement.localId && replacement.localId !== uid)
+  assert.equal(await profile(replacement.localId, { token: replacement.idToken }), null)
+  await deletionMarker(uid, { token: replacement.idToken, status: 401 })
+  await profile(uid, { token: replacement.idToken, status: 401 })
+  const replacementProfile = { ...data, name: 'New Walker' }
+  await profile(replacement.localId, { method: 'PUT', token: replacement.idToken, body: replacementProfile })
+  assert.deepEqual(await profile(replacement.localId, { token: replacement.idToken }), replacementProfile)
+  assert.deepEqual(await removeAccount(replacement.idToken, replacement.localId), { result: { deleted: true } })
+  assert.equal(await profile(replacement.localId, { token: 'owner' }), null)
+  console.log('Firebase emulator passed profile isolation, single-use password reset, guarded deletion, interrupted deletion and same-address re-registration.')
 }
 
 async function runCheck() {
   switch (process.argv[2]) {
     case 'simulator-ready': {
+      await installRules()
       // The first request also starts a Functions worker on the hosted Mac.
       const response = await removeAccount(undefined, 'simulator-readiness-probe', 401, 90000)
       assert.equal(response.error.status, 'UNAUTHENTICATED')
       console.log('The simulator account-deletion function is available.')
+      break
+    }
+    case 'simulator-complete': {
+      // Confirm both deletions outside the app. A return to Welcome alone
+      // would also be possible if the client had merely signed out.
+      const { users = [] } = await request(
+        `${authOrigin}/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:batchGet`,
+        { token: 'owner' }
+      )
+      const profiles = await databaseRecord('users', { token: 'owner' })
+      const markers = await databaseRecord('account_deletions', { token: 'owner' })
+      assert.equal(users.length, 0, 'The simulator left an active Auth account')
+      assert.ok(profiles === null, 'The simulator left account profiles behind')
+      assert.deepEqual(Object.values(markers || {}), [true, true], 'Both deletions must be recorded')
+      console.log('Verified both simulator accounts were deleted from Firebase Auth and Database.')
       break
     }
     case 'simulator-report': {

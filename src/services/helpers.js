@@ -10,9 +10,16 @@ import {
 import { hasActiveSubscription } from './subscription'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 
-export const calcSteps = (steps = 0) => {
-  return (Math.round(steps / 12) / 100).toFixed(2)
-}
+// Keep full precision for map position, badge thresholds and route completion.
+const STEPS_PER_KM = 1200
+export const calcSteps = (steps = 0) => steps / STEPS_PER_KM
+
+// Health may send a whole day's walking in the first sync past the finish.
+// Count only the steps needed for this route. Daily and weekly totals still
+// read the full samples from Health. Also handles trips saved by older builds.
+export const routeSteps = ({ steps = 0, distance } = {}) => distance > 0
+  ? Math.min(steps, Math.ceil(distance * STEPS_PER_KM))
+  : steps
 
 export const getDestinationStep = (idx, route) => {
   if (idx < 0 || !route || route.length === 0) return null
@@ -30,7 +37,7 @@ export const printK = (num = 0) => {
 }
 
 export const stepsToDistance = (steps = 0) => {
-  return prettifyNum(calcSteps(steps))
+  return prettifyNum((Math.round(steps / 12) / 100).toFixed(2))
 }
 
 export const calcProgress = (steps = 0, distance = 1) => {
@@ -264,7 +271,7 @@ export const hasActiveTrip = (settings) => !!settings?.curatedRouteId &&
   settings.route?.length > 0 && settings.distance > 0 && Array.isArray(settings.badges)
 
 const syncTrip = async (uid, queryClient) => {
-  const settings = (await getUserSettings(uid)) || {}
+  const settings = await getUserSettings(uid, { strict: true })
   if (Platform.OS !== 'ios' || !settings.health) return { status: 'off' }
   if (!hasActiveTrip(settings)) return { status: 'no-trip' }
   if (settings.completed) return { status: 'complete' }
@@ -281,14 +288,14 @@ const syncTrip = async (uid, queryClient) => {
   // when a partial query returns fewer steps, and rebase only when the trip resets.
   if (totalSteps <= steps) return { status: 'ready' }
 
-  const traveled = Math.min(Number(calcSteps(totalSteps)), distance)
+  const traveled = Math.min(calcSteps(totalSteps), distance)
   const newBadges = badges.map((badge) => ({
     ...badge,
     progress: Math.min(traveled / badge.distance * 100, 100)
   }))
   const alerts = newBadges.filter((badge, index) => badge.progress === 100 && badges[index].progress < 100)
 
-  const current = await getUserSettings(uid)
+  const current = await getUserSettings(uid, { strict: true })
   if (getCurrentAccountId() !== uid || !current?.health || current.completed ||
       current.tripId !== settings.tripId || current.startedTime !== settings.startedTime) {
     return { status: 'no-trip' }
@@ -297,7 +304,7 @@ const syncTrip = async (uid, queryClient) => {
   const completed = traveled === distance
   await setUserSettings({
     ...current,
-    steps: totalSteps,
+    steps: routeSteps({ steps: totalSteps, distance }),
     badges: newBadges,
     completed: completed ? moment().toISOString() : undefined
   }, uid)
@@ -331,7 +338,7 @@ export const checkFlow = async (user) => {
     return onboardingDone ? 'Welcome' : 'Onboarding'
   }
 
-  const settings = (await getUserSettings(user.uid)) || {}
+  const settings = await getUserSettings(user.uid, { strict: true })
   if (Platform.OS === 'ios' && !settings.healthSetupCompleted && !settings.health) {
     return 'AppleHealth'
   }

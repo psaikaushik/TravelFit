@@ -5,49 +5,72 @@ import { getStepsNumAtDate } from './helpers'
 const STREAK_KEY = 'streak_data'
 const DEFAULT_DAILY_GOAL = 10000
 
-const getStreakData = async (uid) => {
+const defaultStreak = () => ({
+  dailyGoal: DEFAULT_DAILY_GOAL,
+  currentStreak: 0,
+  longestStreak: 0,
+  lastStreakDate: null,
+  goalReachedToday: false,
+  goalReachedDate: null
+})
+
+const getStreakData = async (uid, { strict = false } = {}) => {
   try {
-    const raw = await getData(STREAK_KEY, uid)
-    if (!raw || raw === 'null') {
-      return {
-        dailyGoal: DEFAULT_DAILY_GOAL,
-        currentStreak: 0,
-        longestStreak: 0,
-        lastStreakDate: null,
-        goalReachedToday: false,
-        goalReachedDate: null
-      }
-    }
-    return JSON.parse(raw)
-  } catch (e) {
-    console.log('getStreakData error:', e)
-    return {
-      dailyGoal: DEFAULT_DAILY_GOAL,
-      currentStreak: 0,
-      longestStreak: 0,
-      lastStreakDate: null,
-      goalReachedToday: false,
-      goalReachedDate: null
-    }
+    const raw = await getData(STREAK_KEY, uid, { strict })
+    if (raw == null || raw === 'null') return defaultStreak()
+    const data = JSON.parse(raw)
+    if (!Number.isFinite(data?.dailyGoal) || data.dailyGoal <= 0) throw new Error('Invalid saved goal')
+    return data
+  } catch (error) {
+    // A failed read may render a fallback but must never overwrite the record.
+    if (strict) throw error
+    return defaultStreak()
   }
 }
 
-const saveStreakData = async (data, uid) => {
-  try {
-    await storeData(STREAK_KEY, JSON.stringify(data), uid)
-  } catch (e) {
-    console.log('saveStreakData error:', e)
-  }
+const saveStreakData = async (data, uid = getCurrentAccountId()) => {
+  if (!uid || uid !== getCurrentAccountId()) return false
+  await storeData(STREAK_KEY, JSON.stringify(data), uid)
+  return uid === getCurrentAccountId()
+}
+
+// Progress, Profile and Health can update the same record concurrently.
+// Serialize just the read-modify-write, leaving slow Health queries outside.
+const pendingStreakWrites = new Map()
+const withStreakUpdate = (uid, update) => {
+  const next = (pendingStreakWrites.get(uid) || Promise.resolve()).catch(() => {}).then(async () => {
+    if (!uid || uid !== getCurrentAccountId()) return null
+    const data = await getStreakData(uid, { strict: true })
+    if (uid !== getCurrentAccountId()) return null
+    return update(data)
+  })
+  pendingStreakWrites.set(uid, next)
+  return next.finally(() => {
+    if (pendingStreakWrites.get(uid) === next) pendingStreakWrites.delete(uid)
+  })
 }
 
 const setDailyGoal = async (goal) => {
   const uid = getCurrentAccountId()
-  if (!uid) return
+  if (!uid) return null
+  if (!Number.isSafeInteger(goal) || goal <= 0) throw new Error('Invalid daily goal')
 
-  const data = await getStreakData(uid)
-  data.dailyGoal = goal
-  await saveStreakData(data, uid)
-  return data
+  let refresh = false
+  const saved = await withStreakUpdate(uid, async (data) => {
+    refresh = goal !== data.dailyGoal &&
+      !!(data.calculatedMidnight || data.currentStreak || data.goalReachedToday)
+    data.dailyGoal = goal
+    return await saveStreakData(data, uid) ? data : null
+  })
+  if (!saved || uid !== getCurrentAccountId()) return null
+  // An in-flight calculation reads the new goal inside its write transaction.
+  // Let that refresh finish without blocking Profile on the same Health read.
+  if (!refresh || historyReads.has(uid)) return saved
+
+  // Save the preference first, then refresh any cached streak outside the
+  // write queue. A missing Health response must not undo the goal change.
+  const updated = await calculateStreak(uid)
+  return uid === getCurrentAccountId() ? (updated || saved) : null
 }
 
 const getTodaySteps = async (uid = getCurrentAccountId()) => {
@@ -64,14 +87,37 @@ const getTodaySteps = async (uid = getCurrentAccountId()) => {
   }
 }
 
+// Midnight is an instant in the original zone. After flying west it may be
+// yesterday locally, even though the walker has already celebrated this date.
+const celebratedOn = (data, day) => data.goalReachedDay
+  ? data.goalReachedDay === day.format('YYYY-MM-DD')
+  : !!data.goalReachedDate && day.isSame(data.goalReachedDate, 'day')
+
+// Progress, Profile and a foreground sync may request the same year of data.
+// Only share a pending read. Never reuse a finished snapshot for a later walk.
+const historyReads = new Map()
+const readHistory = (uid, start) => {
+  const pending = historyReads.get(uid)
+  if (pending?.start === start) return pending.promise
+  const promise = getStepsNumAtDate(start, uid).catch(() => null).finally(() => {
+    if (historyReads.get(uid)?.promise === promise) historyReads.delete(uid)
+  })
+  historyReads.set(uid, { start, promise })
+  return promise
+}
+
 // If today's goal is still in progress, a streak can continue from yesterday.
 const calculateStreak = async (uid = getCurrentAccountId(), markGoal = false) => {
+  if (!uid || uid !== getCurrentAccountId()) return null
   const today = moment().startOf('day')
+  const midnight = today.toISOString()
   const earliest = today.clone().subtract(364, 'days')
-  const samples = await getStepsNumAtDate(earliest.toISOString(), uid)
-  // Read after the long Health query so a goal changed in Profile is retained.
-  const data = await getStreakData(uid)
-  if (!uid || !samples?.length || uid !== getCurrentAccountId()) return data
+  const samples = await readHistory(uid, earliest.toISOString())
+  if (uid !== getCurrentAccountId()) return null
+  if (!samples?.length) {
+    const cached = await getStreakData(uid, { strict: true }).catch(() => null)
+    return uid === getCurrentAccountId() ? cached : null
+  }
 
   const totals = new Map()
   for (const sample of samples) {
@@ -79,30 +125,36 @@ const calculateStreak = async (uid = getCurrentAccountId(), markGoal = false) =>
     totals.set(date, (totals.get(date) || 0) + (Number(sample.value) || 0))
   }
 
-  const goalReachedToday = (totals.get(today.format('YYYY-MM-DD')) || 0) >= data.dailyGoal
-  const day = today.clone().subtract(goalReachedToday ? 0 : 1, 'days')
-  let streak = 0
-  while (!day.isBefore(earliest) && (totals.get(day.format('YYYY-MM-DD')) || 0) >= data.dailyGoal) {
-    streak++
-    day.subtract(1, 'days')
-  }
+  return withStreakUpdate(uid, async (data) => {
+    if (midnight !== moment().startOf('day').toISOString()) return null
+    const goalReachedToday = (totals.get(today.format('YYYY-MM-DD')) || 0) >= data.dailyGoal
+    const through = today.clone().subtract(goalReachedToday ? 0 : 1, 'days')
+    let streak = 0
+    let longestStreak = data.longestStreak || 0
+    for (const day = earliest.clone(); !day.isAfter(through); day.add(1, 'day')) {
+      const hit = (totals.get(day.format('YYYY-MM-DD')) || 0) >= data.dailyGoal
+      streak = hit ? streak + 1 : 0
+      longestStreak = Math.max(longestStreak, streak)
+    }
 
-  const longestStreak = Math.max(data.longestStreak || 0, streak)
+    // Recheck the persisted marker inside the transaction. Two syncs may
+    // both have seen an unclaimed goal before reading Health history.
+    const claim = markGoal && goalReachedToday && !celebratedOn(data, today)
+    const updatedData = {
+      ...data,
+      calculatedMidnight: midnight,
+      calculatedGoal: data.dailyGoal,
+      currentStreak: streak,
+      longestStreak,
+      goalReachedToday,
+      goalReachedDate: claim ? midnight : data.goalReachedDate,
+      goalReachedDay: claim ? today.format('YYYY-MM-DD') : data.goalReachedDay,
+      lastStreakDate: streak > 0 ? through.toISOString() : data.lastStreakDate
+    }
 
-  const updatedData = {
-    ...data,
-    currentStreak: streak,
-    longestStreak,
-    goalReachedToday,
-    // Viewing Progress recalculates the streak. Only a sync consumes the alert.
-    goalReachedDate: markGoal && goalReachedToday ? today.toISOString() : data.goalReachedDate,
-    lastStreakDate: streak > 0
-      ? today.clone().subtract(goalReachedToday ? 0 : 1, 'days').toISOString()
-      : data.lastStreakDate
-  }
-
-  await saveStreakData(updatedData, uid)
-  return updatedData
+    if (!await saveStreakData(updatedData, uid)) return null
+    return markGoal ? { ...updatedData, isFirstTimeToday: claim } : updatedData
+  }).catch(() => null) // Background refresh cannot claim an unsaved goal alert.
 }
 
 /**
@@ -112,35 +164,24 @@ const calculateStreak = async (uid = getCurrentAccountId(), markGoal = false) =>
 const checkDailyGoal = async () => {
   const uid = getCurrentAccountId()
   const todaySteps = await getTodaySteps(uid)
-  const data = await getStreakData(uid)
+  let data = await getStreakData(uid)
   if (!uid || uid !== getCurrentAccountId()) return { isFirstTimeToday: false }
   const goalMet = todaySteps >= data.dailyGoal
-  const today = moment().startOf('day').toISOString()
+  const today = moment().startOf('day')
+  const shouldClaim = goalMet && !celebratedOn(data, today)
 
-  // Was goal already celebrated today?
-  const alreadyCelebrated =
-    data.goalReachedDate &&
-    moment(data.goalReachedDate).isSame(today, 'day')
-
-  const isFirstTimeToday = goalMet && !alreadyCelebrated
-
-  if (isFirstTimeToday) {
-    // Mark as celebrated and recalculate streak
-    const updated = await calculateStreak(uid, true)
-    return {
-      goalMet: todaySteps >= updated.dailyGoal,
-      isFirstTimeToday: uid === getCurrentAccountId() && todaySteps >= updated.dailyGoal &&
-        updated.goalReachedDate === today,
-      todaySteps,
-      dailyGoal: updated.dailyGoal,
-      currentStreak: updated.currentStreak,
-      longestStreak: updated.longestStreak
-    }
+  // A missed day must break the streak even before the next goal is met.
+  // A different local midnight also means Health's day boundaries changed.
+  const stale = data.calculatedMidnight !== today.toISOString() || data.calculatedGoal !== data.dailyGoal
+  if (stale || shouldClaim || (goalMet && !data.goalReachedToday)) {
+    data = await calculateStreak(uid, shouldClaim)
+    if (!data || uid !== getCurrentAccountId()) return { isFirstTimeToday: false }
   }
 
   return {
-    goalMet,
-    isFirstTimeToday: false,
+    goalMet: todaySteps >= data.dailyGoal,
+    isFirstTimeToday: shouldClaim && data.isFirstTimeToday === true &&
+      todaySteps >= data.dailyGoal && data.goalReachedDate === today.toISOString(),
     todaySteps,
     dailyGoal: data.dailyGoal,
     currentStreak: data.currentStreak,

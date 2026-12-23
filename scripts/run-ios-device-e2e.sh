@@ -21,8 +21,7 @@ fi
 : "${TRAVELFIT_STAGING_PROJECT_ID:?Set the authorized Firebase staging project ID.}"
 config="$repository/ios/GoogleService-Info.local.plist"
 if [[ ! -f "$config" ]]; then
-  echo "Save the staging iOS configuration as ios/GoogleService-Info.local.plist." >&2
-  exit 1
+  python3 "$repository/scripts/fetch-staging-config.py" --staging-project "$TRAVELFIT_STAGING_PROJECT_ID"
 fi
 
 revision=$(git -C "$repository" rev-parse HEAD)
@@ -75,3 +74,12 @@ xcodebuild test-without-building "${build_arguments[@]}" \
   -testLanguage en -testRegion US \
   -resultBundlePath "$results/TravelFitDeviceE2E.xcresult" \
   | tee "$results/test.log"
+
+xcrun xcresulttool get test-results summary --path "$results/TravelFitDeviceE2E.xcresult" |
+  python3 -c '
+import json, sys
+summary = json.load(sys.stdin)
+expected = {"totalTestCount": 1, "passedTests": 1, "failedTests": 0, "skippedTests": 0}
+if any(summary.get(key) != count for key, count in expected.items()):
+    sys.exit("The signed iPhone must run and pass the full account lifecycle test.")
+'

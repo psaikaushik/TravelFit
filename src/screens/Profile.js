@@ -24,13 +24,15 @@ const Profile = () => {
   const deleting = useRef(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [showGoalPicker, setShowGoalPicker] = useState(false)
+  const savingGoal = useRef(false)
+  const [isSavingGoal, setIsSavingGoal] = useState(false)
 
   const { data: profile, isLoading: profileLoading } = useQuery(
     ['profile'],
     getUserData
   )
 
-  const { data: streakData, refetch: refetchStreak } = useQuery(
+  const { data: streakData } = useQuery(
     ['streak-profile'],
     getStreakData,
     { staleTime: 10 * 1000 }
@@ -130,14 +132,28 @@ const Profile = () => {
   }
 
   const handleSetGoal = async (goal) => {
-    await setDailyGoal(goal)
-    setShowGoalPicker(false)
-    await refetchStreak()
-    queryClient.invalidateQueries(['streak'])
-    toast.show({
-      status: 'success',
-      description: `Daily goal set to ${goal.toLocaleString()} steps!`
-    })
+    const uid = user?.uid
+    if (!uid || savingGoal.current || deleting.current || auth().currentUser?.uid !== uid) return
+    savingGoal.current = true
+    setIsSavingGoal(true)
+    try {
+      const saved = await setDailyGoal(goal)
+      if (!saved || auth().currentUser?.uid !== uid || deleting.current) return
+      queryClient.setQueryData(['streak-profile'], saved)
+      void queryClient.invalidateQueries(['streak'])
+      setShowGoalPicker(false)
+      toast.show({
+        status: 'success',
+        description: `Daily goal set to ${goal.toLocaleString()} steps!`
+      })
+    } catch {
+      if (auth().currentUser?.uid === uid && !deleting.current) {
+        toast.show({ status: 'error', description: 'Could not save your daily goal. Try again.' })
+      }
+    } finally {
+      savingGoal.current = false
+      setIsSavingGoal(false)
+    }
   }
 
   useEffect(() => {
@@ -180,6 +196,8 @@ const Profile = () => {
                     </Text>
                     <Pressable
                       onPress={() => setShowGoalPicker(!showGoalPicker)}
+                      testID="profile-change-goal"
+                      isDisabled={isSavingGoal || isDeleting}
                       accessibilityLabel="Change daily step goal"
                       accessibilityRole="button"
                     >
@@ -197,7 +215,7 @@ const Profile = () => {
                       py="12px"
                       alignItems="center"
                     >
-                      <Text fontSize="22px" fontWeight="800" color="primary.400">
+                      <Text testID="profile-current-goal" fontSize="22px" fontWeight="800" color="primary.400">
                         {prettifyGoal(currentGoal)}
                       </Text>
                       <Text fontSize="12px" color="primary.300" fontWeight="500">
@@ -233,6 +251,8 @@ const Profile = () => {
                           <Pressable
                             key={goal}
                             onPress={() => handleSetGoal(goal)}
+                            testID={`profile-goal-${goal}`}
+                            isDisabled={isSavingGoal || isDeleting}
                             mb="2"
                             accessibilityLabel={`Set goal to ${prettifyGoal(goal)} steps`}
                             accessibilityRole="button"
@@ -304,6 +324,7 @@ const Profile = () => {
               {/* Curated Routes */}
               <Pressable
                 onPress={() => navigate('CuratedRoutes')}
+                testID="profile-routes"
                 accessibilityLabel="Browse curated routes"
                 accessibilityRole="button"
               >
@@ -324,6 +345,7 @@ const Profile = () => {
               {/* Notification Settings */}
               <Pressable
                 onPress={() => navigate('NotificationSettings')}
+                testID="profile-notifications"
                 accessibilityLabel="Notification settings"
                 accessibilityRole="button"
               >
@@ -347,6 +369,7 @@ const Profile = () => {
                 variant="ghost"
                 colorScheme="gray"
                 onPress={() => navigate('PrivacyPolicy')}
+                testID="profile-privacy"
                 accessibilityLabel="View privacy policy"
               >
                 Privacy Policy

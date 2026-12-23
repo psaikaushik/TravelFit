@@ -33,7 +33,7 @@ final class TravelFitUITests: XCTestCase {
 
         XCTContext.runActivity(named: "Create an account and preview a route without Health access") { _ in
             app.launch()
-            passOnboarding()
+            passOnboarding(showBothPages: useHealthFixture)
             attach("Welcome")
             tap("welcome-privacy")
             assertVisible("Privacy Policy")
@@ -99,10 +99,12 @@ final class TravelFitUITests: XCTestCase {
                 waitForLabel("trip-map-status", "Route complete")
                 let progress = element("trip-map-progress").label
                 XCTAssertTrue(progress.contains("100%"), "The completed route did not show 100%: \(progress)")
-                assertMapStepCount("20000")
+                // The 20,000-step day finishes this 1.598 km route in 1,918 steps.
+                assertMapStepCount("1918")
                 attach("Completed route with simulated steps")
                 tap("tab-progress")
                 waitForLabel("progress-daily-goal", "Goal reached!", contains: true)
+                waitForLabel("progress-daily-goal", "20,000 of 10,000 steps", contains: true)
                 attach("Daily goal reached")
                 let history = element("progress-day-ThreeDaysBefore")
                 reveal(history, in: "progress-scroll")
@@ -111,6 +113,16 @@ final class TravelFitUITests: XCTestCase {
                 tap("tab-achievements")
                 assertVisible("Torpedo Wharf")
                 attach("Landmark achievements")
+                tap("Torpedo Wharf")
+                waitForLabel("landmark-details", "Torpedo Wharf")
+                attach("Landmark details")
+                tap("landmark-done")
+                tap("achievements-milestones")
+                assertVisible("milestone-1")
+                XCTAssertFalse(element("milestone-5").exists, "Extra steps beyond the finish earned a route badge")
+                attach("Distance milestones")
+                tap("achievements-landmarks")
+                assertVisible("Torpedo Wharf")
                 tap("tab-profile")
                 tap("profile-statistics", in: "profile-content")
                 waitForLabel("statistics-week-total", "20,000")
@@ -119,6 +131,20 @@ final class TravelFitUITests: XCTestCase {
                 waitForLabel("statistics-month-total", "20,000")
                 attach("Monthly step totals")
                 tap("statistics-back")
+            }
+
+            XCTContext.runActivity(named: "Change the goal and check routes, alerts and privacy from Profile") { _ in
+                waitForGoal("10000")
+                tap("profile-change-goal", in: "profile-content")
+                tap("profile-goal-8000", in: "profile-content")
+                waitForGoal("8000")
+                tap("profile-routes", in: "profile-content")
+                assertVisible("route-start-golden-gate")
+                tap("routes-back")
+                checkNotificationSettings()
+                tap("profile-privacy", in: "profile-content")
+                assertVisible("Privacy Policy")
+                tap("privacy-back")
             }
         } else {
             waitForLabel("trip-map-status", "Step sync is off.")
@@ -131,10 +157,37 @@ final class TravelFitUITests: XCTestCase {
             startFirstRoute("route-start-seattle-waterfront")
             assertMap(title: "Along the Seattle Waterfront")
             waitForLabel("trip-map-status", "Step sync is off.")
+            if useHealthFixture {
+                tap("tab-achievements")
+                tap("achievements-milestones")
+                assertVisible("milestone-empty")
+                tap("tab-profile")
+                waitForGoal("10000")
+                tap("profile-notifications", in: "profile-content")
+                assertSwitch("notifications-master", on: false)
+                tap("notifications-back")
+            }
             openHistory()
             waitForLabel("trip-history-empty", "No trips yet")
             tap("trip-history-back")
+            if useHealthFixture {
+                tap("profile-delete-account", in: "profile-content")
+                tapAlertButton("Cancel", alert: "Delete account?")
+                assertVisible("profile-sign-out")
+            }
             deleteCurrentAccount()
+        }
+
+        if useHealthFixture {
+            XCTContext.runActivity(named: "Recover from an invalid email before requesting a reset") { _ in
+                tap("welcome-log-in")
+                fill("log-in-email", with: "invalid", dismissKeyboard: true)
+                tap("log-in-submit", in: "auth-scroll")
+                assertVisible("Invalid email address")
+                attach("Invalid email feedback")
+                tap("Go back")
+                assertVisible("welcome-log-in")
+            }
         }
 
         XCTContext.runActivity(named: "Restore the first account, remove its archived route, then delete it") { _ in
@@ -144,6 +197,17 @@ final class TravelFitUITests: XCTestCase {
             app.launch()
             assertMap(title: "Golden Gate Waterfront")
             waitForLabel("trip-map-status", useHealthFixture ? "Route complete" : "Step sync is off.")
+            if useHealthFixture {
+                tap("tab-profile")
+                waitForGoal("8000")
+                tap("profile-notifications", in: "profile-content")
+                assertSwitch("notifications-master", on: true)
+                assertSwitch("notifications-milestones", on: false)
+                assertSwitch("notifications-goal", on: false)
+                tap("notifications-master")
+                assertSwitch("notifications-master", on: false)
+                tap("notifications-back")
+            }
             openHistory()
             waitForLabel("trip-history-start", "Harlem Meer")
             tap("Remove this trip from history")
@@ -152,13 +216,29 @@ final class TravelFitUITests: XCTestCase {
             deleteCurrentAccount()
             attach("Welcome after account deletion")
         }
+        #if targetEnvironment(simulator)
+        XCTContext.runActivity(named: "Skip onboarding and retain that choice") { _ in
+            app.terminate()
+            app.launchEnvironment["TRAVELFIT_REPEAT_INTRO"] = "1"
+            app.launch()
+            assertVisible("onboarding-skip", waiting: 60)
+            tap("onboarding-skip")
+            assertVisible("welcome-sign-up")
+            attach("Welcome after skipping onboarding")
+            app.terminate()
+            app.launchEnvironment.removeValue(forKey: "TRAVELFIT_REPEAT_INTRO")
+            app.launch()
+            assertVisible("welcome-sign-up", waiting: 60)
+            XCTAssertFalse(element("onboarding-skip").exists)
+        }
+        #endif
     }
 
     private func emailForTestAccount(domain: String) -> String {
         "w\(UUID().uuidString.lowercased().prefix(8))@\(domain)"
     }
 
-    private func passOnboarding() {
+    private func passOnboarding(showBothPages: Bool) {
         let welcome = element("welcome-sign-up")
         let skip = element("onboarding-skip")
         let ready = NSPredicate { _, _ in welcome.exists || skip.exists }
@@ -166,9 +246,18 @@ final class TravelFitUITests: XCTestCase {
         let result = XCTWaiter.wait(for: [expectation], timeout: 60)
         if result != .completed { attach("Screen at app startup") }
         XCTAssertEqual(result, .completed, "TravelFit did not show onboarding-or-welcome")
+        if showBothPages { XCTAssertTrue(skip.exists, "The fresh simulator must exercise both intro pages") }
         if skip.exists {
             attach("Onboarding")
-            skip.tap()
+            if showBothPages {
+                waitForLabel("onboarding-next", "Next")
+                tap("onboarding-next")
+                waitForLabel("onboarding-next", "Get Started")
+                attach("Onboarding landmark preview")
+                tap("onboarding-next")
+            } else {
+                tap("onboarding-skip")
+            }
         }
         assertVisible("welcome-sign-up")
     }
@@ -261,6 +350,58 @@ final class TravelFitUITests: XCTestCase {
         let result = XCTWaiter.wait(for: [expectation], timeout: timeout)
         if result != .completed { attach("Map waiting for \(expected) steps") }
         XCTAssertEqual(result, .completed, "Expected \(expected) steps, got \(progress.label)")
+    }
+
+    private func waitForGoal(_ expected: String) {
+        let goal = assertVisible("profile-current-goal")
+        let matches = NSPredicate { _, _ in String(goal.label.filter { $0.isNumber }) == expected }
+        let expectation = XCTNSPredicateExpectation(predicate: matches, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed,
+                       "Expected profile-current-goal to display \(expected)")
+    }
+
+    private func assertSwitch(_ identifier: String, on: Bool) {
+        let control = assertVisible(identifier)
+        let matches = NSPredicate { _, _ in
+            guard control.isEnabled else { return false }
+            let value = control.value
+            if let number = value as? NSNumber { return number.boolValue == on }
+            return (value as? String) == (on ? "1" : "0")
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: matches, object: nil)
+        let result = XCTWaiter.wait(for: [expectation], timeout: timeout)
+        if result != .completed { attach("Screen waiting for \(identifier) to be \(on ? "on" : "off")") }
+        XCTAssertEqual(result, .completed, "Expected \(identifier) to display \(on ? "on" : "off")")
+    }
+
+    private func checkNotificationSettings() {
+        tap("profile-notifications", in: "profile-content")
+        assertSwitch("notifications-master", on: false)
+        tap("notifications-master")
+
+        #if targetEnvironment(simulator)
+        // Verify the system prompt itself on the fresh simulator. A Settings
+        // link alone could also mean that authorization was never requested.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deny = NSPredicate(format: "label BEGINSWITH[c] 'Don' AND label CONTAINS[c] 'Allow'")
+        let systemButton = springboard.alerts.buttons.matching(deny).firstMatch
+        if systemButton.waitForExistence(timeout: 10) {
+            systemButton.tap()
+        } else {
+            let appButton = app.alerts.buttons.matching(deny).firstMatch
+            XCTAssertTrue(appButton.waitForExistence(timeout: timeout), "Missing notification permission alert")
+            appButton.tap()
+        }
+        #endif
+        assertVisible("notifications-system-settings")
+        assertSwitch("notifications-master", on: true)
+        attach("iOS alert permission denied")
+        for identifier in ["notifications-milestones", "notifications-goal"] {
+            assertSwitch(identifier, on: true)
+            tap(identifier, in: "notifications-content")
+            assertSwitch(identifier, on: false)
+        }
+        tap("notifications-back")
     }
 
     private func openHistory() {
