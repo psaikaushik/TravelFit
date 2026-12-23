@@ -335,18 +335,15 @@ jobs:
           with (app / 'Info.plist').open('rb') as file:
               info = plistlib.load(file)
           version = info.get('CFBundleShortVersionString', '')
-          if (info.get('CFBundleIdentifier') != 'com.travelfit.app'
-                  or info.get('CFBundleSupportedPlatforms') != ['iPhoneOS']
-                  or info.get('CFBundleVersion') != sys.argv[2]
-                  or not re.fullmatch(r'\d+(\.\d+){1,2}', version)
-                  or not (app / 'main.jsbundle').stat().st_size):
+          if (info.get('CFBundleVersion') != sys.argv[2]
+                  or not re.fullmatch(r'\d+(\.\d+){1,2}', version)):
               raise SystemExit('Unexpected unsigned iPhone app archive metadata or bundle.')
           with (app / 'GoogleService-Info.plist').open('rb') as file:
               config = plistlib.load(file)
           if config.get('PROJECT_ID') != 'demo-travelfit-archive':
               raise SystemExit('The unsigned archive must contain the synthetic Firebase app.')
           verifier = runpy.run_path('scripts/verify-ios-release.py')
-          verifier['verify_collection_settings'](info)
+          verifier['verify_device_bundle'](app, info)
           verifier['verify_privacy'](app)
           print(f'Verified unsigned TravelFit {version} ({sys.argv[2]}) iPhone archive and privacy manifests.')
           PY

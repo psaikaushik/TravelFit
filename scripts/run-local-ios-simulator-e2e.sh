@@ -48,7 +48,7 @@ export BUNDLE_PATH="${BUNDLE_PATH:-$work/bundle}"
 export RUNNER_TEMP="$results"
 export TRAVELFIT_SIMULATOR_DERIVED_DATA="$work/derived"
 export RCT_NO_LAUNCH_PACKAGER=1 FUNCTIONS_DISCOVERY_TIMEOUT=60
-export TRAVELFIT_SIMULATOR_ROSETTA=0
+export TRAVELFIT_SIMULATOR_ROSETTA="${TRAVELFIT_SIMULATOR_ROSETTA:-0}"
 
 python3 scripts/configure-ios-simulator-fixtures.py
 npm ci --engine-strict
@@ -59,7 +59,7 @@ bundle exec ruby scripts/configure-ios-ui-tests.rb --simulator
 
 simulator=$(xcrun simctl create 'TravelFit QA' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")
 printf '%s\n' "$simulator" > "$results/travelfit-simulator"
-if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]]; then
+if [[ "$TRAVELFIT_SIMULATOR_ROSETTA" = 1 ]]; then
   xcodebuild -workspace ios/TravelFit.xcworkspace -scheme TravelFitSimulatorE2E \
     -showdestinations > "$results/destinations.log" 2>&1
   if ! awk -v id="$simulator" 'index($0, id) && /arch:[ ]*x86_64/ { found = 1 } END { exit !found }' \
@@ -67,7 +67,6 @@ if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]]; then
     echo 'Xcode must list an x86_64 Rosetta destination for the iOS 26 simulator.' >&2
     exit 1
   fi
-  export TRAVELFIT_SIMULATOR_ROSETTA=1
 fi
 
 bash scripts/run-ios-simulator-e2e.sh build 2>&1 | tee "$results/build.log"

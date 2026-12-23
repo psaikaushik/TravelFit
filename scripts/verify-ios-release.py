@@ -168,10 +168,22 @@ def verify_privacy(app):
         verify_manifest(manifest)
 
 
+def verify_device_bundle(app, info):
+    bundle = app / "main.jsbundle"
+    if (not isinstance(info, dict) or info.get("CFBundleIdentifier") != BUNDLE_ID
+            or info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]):
+        raise ValueError("Expected the TravelFit iPhoneOS application.")
+    if bundle.is_symlink() or not bundle.is_file() or bundle.stat().st_size == 0:
+        raise ValueError("Missing or empty JavaScript bundle in the iPhone application.")
+    transport = info.get("NSAppTransportSecurity", {})
+    if transport.get("NSAllowsArbitraryLoads"):
+        raise ValueError("The simulator network configuration is forbidden on device.")
+    verify_collection_settings(info)
+
+
 def verify_signed_app(app, distribution=False):
     info = read_plist(app / "Info.plist")
-    if not isinstance(info, dict) or info.get("CFBundleIdentifier") != BUNDLE_ID:
-        raise ValueError("The application bundle identifier does not match TravelFit.")
+    verify_device_bundle(app, info)
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(app)], check=True)
     signed_entitlements = subprocess.run(
         ["/usr/bin/codesign", "--display", "--entitlements", "-", "--xml", str(app)],
@@ -179,7 +191,6 @@ def verify_signed_app(app, distribution=False):
         stdout=subprocess.PIPE,
     ).stdout
     verify_entitlements(plistlib.loads(signed_entitlements), distribution)
-    verify_collection_settings(info)
     verify_privacy(app)
 
 

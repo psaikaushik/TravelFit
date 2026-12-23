@@ -62,6 +62,7 @@ echo "TravelFit source commit: $revision"
 echo "Archive, IPA, and logs: $results"
 export BUNDLE_PATH="${BUNDLE_PATH:-$work/bundle}"
 export RCT_NO_LAUNCH_PACKAGER=1
+unset SKIP_BUNDLING
 npm ci --engine-strict
 bundle check || bundle install
 (cd ios && bundle exec pod install --deployment)

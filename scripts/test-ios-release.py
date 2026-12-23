@@ -72,6 +72,27 @@ class ReleaseChecks(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 release["verify_entitlements"]({**self.entitlements, key: value}, distribution=True)
 
+    def test_device_bundle_excludes_simulator_and_missing_payload(self):
+        verify = release["verify_device_bundle"]
+        info = {**self.info, "CFBundleIdentifier": release["BUNDLE_ID"],
+                "CFBundleSupportedPlatforms": ["iPhoneOS"],
+                "firebase_json_raw": base64.b64encode(json.dumps(self.settings).encode()).decode()}
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder) / "TravelFit.app"
+            app.mkdir()
+            bundle = app / "main.jsbundle"
+            with self.assertRaises(ValueError):
+                verify(app, info)
+            bundle.touch()
+            with self.assertRaises(ValueError):
+                verify(app, info)
+            bundle.write_bytes(b"fixture")
+            verify(app, info)
+            with self.assertRaises(ValueError):
+                verify(app, {**info, "CFBundleSupportedPlatforms": ["iPhoneSimulator"]})
+            with self.assertRaises(ValueError):
+                verify(app, {**info, "NSAppTransportSecurity": {"NSAllowsArbitraryLoads": True}})
+
     def test_production_cannot_be_selected_as_staging(self):
         project = release["PRODUCTION_PROJECT"]
         with tempfile.TemporaryDirectory() as folder:
