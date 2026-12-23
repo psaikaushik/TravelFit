@@ -115,10 +115,76 @@ class ReleaseChecks(unittest.TestCase):
         verify = release["verify_store_contact"]
         contact = {"email": "support@walk.testsite.dev", "privacyURL": "https://walk.testsite.dev/privacy"}
         verify(contact)
-        for invalid in ({}, {"email": None}, {"email": "x@example.com"},
-                        {"privacyURL": "http://walk.testsite.dev"}, {"privacyURL": None}):
-            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                verify({**contact, **invalid} if invalid else {})
+        verify({"email": "team.help+ios@myexample.com", "privacyURL": "https://myexample.com:443/ios%20privacy"})
+        for missing in (None, {}, {"privacyURL": None, "email": None}):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                verify(missing)
+        for email in (None, [], "a..b@walk.testsite.dev", "x@example.com", "x@sub.Example.ORG",
+                      "x@a.local", "x@127.0.0.1", "x@-host.dev", "x@a..dev", "x@@walk.testsite.dev"):
+            with self.subTest(email=email), self.assertRaises(ValueError):
+                verify({**contact, "email": email})
+        for address in (None, {}, "http://walk.testsite.dev", "https://user@walk.testsite.dev",
+                        "https://bad host.dev/privacy", "https://walk.\nsite.dev", "https://127.0.0.1/privacy",
+                        "https://192.168.0.1", "https://[::1]", "https://support.localhost",
+                        "https://www.example.net/privacy", "https://host.dev:bogus/privacy",
+                        "https://host.dev:65536", "https://host.dev:", "https://host.dev:0"):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                verify({**contact, "privacyURL": address})
+
+    def test_app_and_sdk_manifests_are_checked_separately(self):
+        source = ROOT / "ios/TravelFit/PrivacyInfo.xcprivacy"
+        release["verify_app_manifest"](source)
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            manifest = plistlib.loads(source.read_bytes())
+            defaults = next(item for item in manifest["NSPrivacyAccessedAPITypes"]
+                            if item["NSPrivacyAccessedAPIType"] == "NSPrivacyAccessedAPICategoryUserDefaults")
+            defaults["NSPrivacyAccessedAPITypeReasons"].append("1C8F.1")
+            manifest["NSPrivacyAccessedAPITypes"].reverse()
+            (app / "PrivacyInfo.xcprivacy").write_bytes(plistlib.dumps(manifest))
+            with self.assertRaises(ValueError):
+                release["verify_privacy"](app)
+            sdk = app / "FirebaseCoreExtension_Privacy.bundle/PrivacyInfo.xcprivacy"
+            sdk.parent.mkdir()
+            sdk.write_bytes(plistlib.dumps({"NSPrivacyTracking": False}))
+            release["verify_privacy"](app)
+            sdk.write_bytes(plistlib.dumps({"NSPrivacyTracking": "false"}))
+            with self.assertRaises(ValueError):
+                release["verify_privacy"](app)
+
+    def test_app_manifest_must_declare_untracked_account_data_and_api_reasons(self):
+        source = ROOT / "ios/TravelFit/PrivacyInfo.xcprivacy"
+        manifest = plistlib.loads(source.read_bytes())
+        data = "NSPrivacyCollectedDataTypes"
+        apis = "NSPrivacyAccessedAPITypes"
+        changes = [
+            {"NSPrivacyTracking": True}, {"NSPrivacyTracking": 0},
+            {"NSPrivacyTrackingDomains": ["tracking.invalid"]},
+            {data: ["bad"]}, {data: [{}]}, {apis: [{"bad": 1}]},
+        ]
+        for kind in release["LINKED_ACCOUNT_TYPES"]:
+            changes.append({data: [item for item in manifest[data] if item["NSPrivacyCollectedDataType"] != kind]})
+        for category, _ in release["REQUIRED_API_REASONS"]:
+            changes.append({apis: [item for item in manifest[apis] if item["NSPrivacyAccessedAPIType"] != category]})
+        name = next(item for item in manifest[data] if item["NSPrivacyCollectedDataType"] == "NSPrivacyCollectedDataTypeName")
+        for field, value in (
+            ("NSPrivacyCollectedDataTypeTracking", True),
+            ("NSPrivacyCollectedDataTypeLinked", False),
+            ("NSPrivacyCollectedDataTypePurposes", ["NSPrivacyCollectedDataTypePurposeAnalytics"]),
+            ("NSPrivacyCollectedDataTypePurposes", "NSPrivacyCollectedDataTypePurposeAppFunctionality"),
+        ):
+            changes.append({data: [{**name, field: value} if item is name else item for item in manifest[data]]})
+        defaults = "NSPrivacyAccessedAPICategoryUserDefaults"
+        others = [item for item in manifest[apis] if item["NSPrivacyAccessedAPIType"] != defaults]
+        for reasons in ("CA92.1", ["CA92.1", 1], [], ["C617.1"]):
+            item = {"NSPrivacyAccessedAPIType": defaults, "NSPrivacyAccessedAPITypeReasons": reasons}
+            changes.append({apis: [item] + others})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "PrivacyInfo.xcprivacy"
+            for change in changes:
+                path.write_bytes(plistlib.dumps({**manifest, **change}))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    release["verify_app_manifest"](path)
 
     def test_required_checks_for_local_distribution(self):
         verify = runpy.run_path(str(ROOT / "scripts/check-release-run.py"))["verify_run"]

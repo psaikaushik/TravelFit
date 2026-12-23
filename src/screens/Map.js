@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import TabScreen from '../components/TabScreen'
 import MarkIcon from '../assets/icons/mark.svg'
 import { getUserSettings } from '../services/database'
-import { calcProgress, calcSteps, getDestinationStep, getTripProgressIndex, hasActiveTrip } from '../services/helpers'
+import { calcProgress, calcSteps, getDestinationStep, getTripProgressIndex, hasActiveTrip, routeSteps } from '../services/helpers'
 import useBackgroundTasks from '../services/background'
 
 const getRegion = (route) => {
@@ -40,7 +40,7 @@ const Map = () => {
   const insets = useSafeAreaInsets()
   const { status, sync } = useBackgroundTasks()
   const { data: settings, isLoading } = useQuery(['settings'], getUserSettings)
-  const { route, starting, badges, steps = 0, distance, title } = settings || {}
+  const { route, starting, badges, distance, title } = settings || {}
   const active = hasActiveTrip(settings)
   const initialRegion = useMemo(() => active ? getRegion(route) : null, [active, route])
 
@@ -61,6 +61,7 @@ const Map = () => {
     )
   }
 
+  const steps = routeSteps(settings)
   const position = getTripProgressIndex(steps, distance, route)
   const walkedRoute = getDestinationStep(position, route)
   const traveled = Math.min(Number(calcSteps(steps)), distance)

@@ -14,7 +14,7 @@ import { useNavigation } from '@react-navigation/native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getCurrentAccountId } from '../services/database'
 import { getTripHistory, deleteTripFromHistory } from '../services/tripHistory'
-import { prettifyNum, stepsToDistance } from '../services/helpers'
+import { prettifyNum, routeSteps, stepsToDistance } from '../services/helpers'
 import moment from 'moment'
 import BackSVG from '../assets/icons/back.svg'
 
@@ -144,13 +144,13 @@ const TripHistory = () => {
                 <VStack>
                   <Text fontSize="11px" color="gray.600">Steps</Text>
                   <Text fontSize="14px" fontWeight="700" color="primary.400">
-                    {prettifyNum(trip.steps || 0)}
+                    {prettifyNum(routeSteps(trip))}
                   </Text>
                 </VStack>
                 <VStack>
                   <Text fontSize="11px" color="gray.600">Walked</Text>
                   <Text fontSize="14px" fontWeight="700" color="primary.400">
-                    {stepsToDistance(trip.steps)} km
+                    {stepsToDistance(routeSteps(trip))} km
                   </Text>
                 </VStack>
                 <VStack>

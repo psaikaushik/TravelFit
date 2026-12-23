@@ -107,6 +107,63 @@ const confirm = async () => {
   await act(async () => { await alertAction('Start new route').onPress() })
 }
 
+it('distinguishes a new account from unreadable settings and retries startup with the saved trip', async () => {
+  await expect(getUserSettings(mockUser.uid, { strict: true })).resolves.toEqual({})
+  await setUserSettings(currentTrip, mockUser.uid)
+  AsyncStorage.getItem.mockRejectedValueOnce(new Error('Settings read failed'))
+  await expect(checkFlow(mockUser)).rejects.toThrow('Settings read failed')
+  await expect(checkFlow(mockUser)).resolves.toBe('Main')
+  AsyncStorage.getItem.mockResolvedValueOnce('{')
+  await expect(getUserSettings(mockUser.uid, { strict: true })).rejects.toThrow()
+  AsyncStorage.getItem.mockResolvedValueOnce('[]')
+  await expect(getUserSettings(mockUser.uid, { strict: true })).rejects.toThrow()
+  AsyncStorage.getItem.mockRejectedValueOnce(new Error('Settings read failed'))
+  await expect(getUserSettings(mockUser.uid)).resolves.toEqual({})
+})
+
+it('requires consent for the actual saved route even if the picker cache is stale', async () => {
+  await mountPicker({ health: true, healthSetupCompleted: true })
+  await setUserSettings(currentTrip, mockUser.uid)
+  await select(secondRoute)
+  expect(alertAction('Cancel')).toBeDefined()
+  const updatedTrip = { ...currentTrip, tripId: 'another-trip' }
+  await setUserSettings(updatedTrip, mockUser.uid)
+  await confirm()
+  expect(alert).toHaveBeenCalledTimes(2)
+  expect(await getUserSettings()).toEqual(updatedTrip)
+  expect(await getTripHistory()).toEqual([])
+  expect(mockNavigation.reset).not.toHaveBeenCalled()
+})
+
+it('keeps the active route if reading it fails on confirmation and permits a retry', async () => {
+  await mountPicker(currentTrip)
+  await select(secondRoute)
+  AsyncStorage.setItem.mockClear()
+  AsyncStorage.getItem.mockRejectedValueOnce(new Error('Settings read failed'))
+  await confirm()
+  expect(AsyncStorage.setItem).not.toHaveBeenCalled()
+  expect(mockNavigation.reset).not.toHaveBeenCalled()
+  expect(mockToast.show).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }))
+  expect(routeButton(secondRoute).props.disabled).toBe(false)
+  expect(await getUserSettings()).toEqual(currentTrip)
+  await select(secondRoute)
+  await confirm()
+  expect(await getTripHistory()).toHaveLength(1)
+  expect(await getUserSettings()).toMatchObject({ curatedRouteId: secondRoute.id, health: true })
+})
+
+it('reports unavailable and keeps the route when a Health refresh cannot reread settings', async () => {
+  await setUserSettings(currentTrip, mockUser.uid)
+  AsyncStorage.setItem.mockClear()
+  AppleHealthKit.getDailyStepCountSamples.mockImplementationOnce((_, callback) => {
+    AsyncStorage.getItem.mockRejectedValueOnce(new Error('Settings read failed'))
+    callback(null, [{ value: 20000 }])
+  })
+  await expect(updateProgress()).resolves.toEqual({ status: 'unavailable' })
+  expect(AsyncStorage.setItem).not.toHaveBeenCalled()
+  expect(await getUserSettings()).toEqual(currentTrip)
+})
+
 it('opens the saved first route while stats are still refreshing', async () => {
   const previous = { health: false, healthSetupCompleted: true }
   await mountPicker(previous)
@@ -252,9 +309,9 @@ it('completes a route, resumes it from storage, then starts over and removes the
   expect(started).toMatchObject({ curatedRouteId: firstRoute.id, steps: 0 })
   expect(started.badges.every((badge) => badge.progress === 0)).toBe(true)
 
-  const steps = Math.ceil((started.distance + 0.02) * 1200)
+  const steps = Math.ceil(started.distance * 1200)
   const samples = AppleHealthKit.getDailyStepCountSamples.mockImplementation((_, callback) =>
-    callback(null, [{ value: steps }])
+    callback(null, [{ value: 20000 }])
   )
   let status
   await act(async () => {

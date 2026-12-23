@@ -1,15 +1,20 @@
 """Require a successful TravelFit push run on exactly the revision going to Apple."""
 import json
+import os
 import re
 import sys
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 API = 'https://api.github.com/repos/psaikaushik/TravelFit/actions'
 REQUIRED = {'app', 'ios-simulator', 'ios-device-archive'}
 
 
 def get(path):
-    with urlopen(API + path, timeout=20) as response:
+    request = Request(API + path)
+    token = os.environ.get('TRAVELFIT_CHECKS_TOKEN')
+    if token:
+        request.add_unredirected_header('Authorization', 'Bearer ' + token)
+    with urlopen(request, timeout=20) as response:
         return json.load(response)
 
 

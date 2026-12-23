@@ -15,6 +15,7 @@ import {
   prettifyNum,
   printGrid,
   printK,
+  routeSteps,
   calcSteps
 } from '../services/helpers'
 import { SceneMap, TabView } from 'react-native-tab-view'
@@ -141,11 +142,11 @@ const Achievements = () => {
   const { width } = useWindowDimensions()
   const [index, setIndex] = useState(0)
   const { data: settings } = useQuery(['settings'], getUserSettings)
-  const { badges = [], steps } = settings || {}
+  const { badges = [] } = settings || {}
   const milestones = [
     1, 5, 10, 50, 100, 200, 500, 1000, 5000, 10000, 20000, 50000, 100000
   ]
-  const progress = calcSteps(steps)
+  const progress = calcSteps(routeSteps(settings || {}))
   const achieved = milestones.filter((x) => x <= progress)
 
   if (typeof settings === 'undefined') return <TabScreen />

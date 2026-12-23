@@ -99,10 +99,12 @@ final class TravelFitUITests: XCTestCase {
                 waitForLabel("trip-map-status", "Route complete")
                 let progress = element("trip-map-progress").label
                 XCTAssertTrue(progress.contains("100%"), "The completed route did not show 100%: \(progress)")
-                assertMapStepCount("20000")
+                // The 20,000-step day finishes this 1.598 km route in 1,918 steps.
+                assertMapStepCount("1918")
                 attach("Completed route with simulated steps")
                 tap("tab-progress")
                 waitForLabel("progress-daily-goal", "Goal reached!", contains: true)
+                waitForLabel("progress-daily-goal", "20,000 of 10,000 steps", contains: true)
                 attach("Daily goal reached")
                 let history = element("progress-day-ThreeDaysBefore")
                 reveal(history, in: "progress-scroll")
@@ -117,6 +119,7 @@ final class TravelFitUITests: XCTestCase {
                 tap("landmark-done")
                 tap("achievements-milestones")
                 assertVisible("milestone-1")
+                XCTAssertFalse(element("milestone-5").exists, "Extra steps beyond the finish earned a route badge")
                 attach("Distance milestones")
                 tap("achievements-landmarks")
                 assertVisible("Torpedo Wharf")

@@ -186,11 +186,12 @@ PY
       node scripts/verify-firebase.cjs simulator-report || true
     else
       xcrun xcresulttool get test-results summary --path "$result" |
-        jq -e '.passedTests > 0 and .failedTests == 0 and .skippedTests == 0
+        jq -e '.passedTests == 1 and .failedTests == 0 and .skippedTests == 0
           and .passedTests == .totalTestCount' >/dev/null || {
           echo 'The iPhone simulator must run and pass the full UI suite.' >&2
           exit 1
         }
+      node scripts/verify-firebase.cjs simulator-complete
     fi
     exit "$status"
     ;;

@@ -33,10 +33,18 @@ const removeData = async (type, uid = getCurrentAccountId()) => {
   await AsyncStorage.removeItem(accountPrefix(uid) + type)
 }
 
-const getListData = async (type, uid) => {
+const getListData = async (type, uid, options) => {
   try {
-    return JSON.parse(await getData(type, uid)) || {}
-  } catch (e) {
+    const raw = await getData(type, uid, options)
+    if (raw == null) return {}
+    const data = JSON.parse(raw)
+    if (options?.strict && (!data || typeof data !== 'object' || Array.isArray(data))) {
+      throw new Error('Invalid saved account data')
+    }
+    return data || {}
+  } catch (error) {
+    // Only a missing record may initialize settings during a read-modify-write.
+    if (options?.strict) throw error
     return {}
   }
 }
@@ -53,8 +61,8 @@ const setUserData = async (value, uid) => {
   return setListData('user_data', value, uid)
 }
 
-const getUserSettings = async (uid) => {
-  return getListData('user_settings', uid)
+const getUserSettings = async (uid, options) => {
+  return getListData('user_settings', uid, options)
 }
 
 const setUserSettings = async (value, uid) => {

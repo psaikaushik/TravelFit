@@ -59,11 +59,17 @@ function staleEmulatorToken(token) {
   return `${header}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.`
 }
 
-async function main() {
+async function installRules() {
+  // The iOS demo uses the project ID as its database namespace. The CLI
+  // may initially load rules only into its "-default-rtdb" namespace.
   const rulesUrl = new URL('/.settings/rules.json', databaseOrigin)
   rulesUrl.searchParams.set('ns', project)
   await request(rulesUrl, { method: 'PUT', token: 'owner', body: rules })
+  await databaseRecord('users', { status: 401 })
+}
 
+async function main() {
+  await installRules()
   const newAccount = await auth('signUp', { email, password, returnSecureToken: true })
   const secondEmail = `other-${tag}@example.invalid`
   const secondAccount = await auth('signUp', {
@@ -163,10 +169,26 @@ async function main() {
 async function runCheck() {
   switch (process.argv[2]) {
     case 'simulator-ready': {
+      await installRules()
       // The first request also starts a Functions worker on the hosted Mac.
       const response = await removeAccount(undefined, 'simulator-readiness-probe', 401, 90000)
       assert.equal(response.error.status, 'UNAUTHENTICATED')
       console.log('The simulator account-deletion function is available.')
+      break
+    }
+    case 'simulator-complete': {
+      // Confirm both deletions outside the app. A return to Welcome alone
+      // would also be possible if the client had merely signed out.
+      const { users = [] } = await request(
+        `${authOrigin}/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:batchGet`,
+        { token: 'owner' }
+      )
+      const profiles = await databaseRecord('users', { token: 'owner' })
+      const markers = await databaseRecord('account_deletions', { token: 'owner' })
+      assert.equal(users.length, 0, 'The simulator left an active Auth account')
+      assert.ok(profiles === null, 'The simulator left account profiles behind')
+      assert.deepEqual(Object.values(markers || {}), [true, true], 'Both deletions must be recorded')
+      console.log('Verified both simulator accounts were deleted from Firebase Auth and Database.')
       break
     }
     case 'simulator-report': {

@@ -52,9 +52,24 @@ test.each([0, 1199, 1200, 20000])('milestone tabs at %i route steps', (steps) =>
   expect(find('achievements-milestones').props.accessibilityState.selected).toBe(true)
   expect(screen.root.findAllByProps({ testID: 'milestone-empty' })).toHaveLength(steps < 1200 ? 1 : 0)
   expect(screen.root.findAllByProps({ testID: 'milestone-1' })).toHaveLength(steps >= 1200 ? 1 : 0)
-  expect(screen.root.findAllByProps({ testID: 'milestone-10' })).toHaveLength(steps >= 12000 ? 1 : 0)
+  expect(screen.root.findAllByProps({ testID: 'milestone-5' })).toHaveLength(0)
+  expect(screen.root.findAllByProps({ testID: 'milestone-10' })).toHaveLength(0)
   act(() => find('achievements-landmarks').props.onPress())
   expect(find('Torpedo Wharf').props.accessibilityRole).toBe('button')
+})
+
+test.each([
+  ['paris-seine', 5999, false, false],
+  ['paris-seine', 6000, true, false],
+  ['paris-seine', 20000, true, false],
+  ['london-thames', 11999, true, false],
+  ['london-thames', 12000, true, true]
+])('shows only earned route milestones on %s after %i steps', (id, steps, five, ten) => {
+  const trip = buildCuratedTrip(VIRTUAL_ROUTES.find((route) => route.id === id))
+  open({ ...trip, steps })
+  act(() => find('achievements-milestones').props.onPress())
+  expect(screen.root.findAllByProps({ testID: 'milestone-5' })).toHaveLength(Number(five))
+  expect(screen.root.findAllByProps({ testID: 'milestone-10' })).toHaveLength(Number(ten))
 })
 
 test.each([0, 50, 100])('opens and dismisses the correct landmark at %i percent', (progress) => {

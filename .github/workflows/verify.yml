@@ -360,6 +360,9 @@ jobs:
     concurrency:
       group: travelfit-testflight
     runs-on: macos-26
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -379,6 +382,10 @@ jobs:
           test -n "$xcode"
           sudo xcode-select --switch "$xcode/Contents/Developer"
           xcodebuild -version
+      - name: Require all three checks on this commit before signing
+        env:
+          TRAVELFIT_CHECKS_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-release-run.py "$GITHUB_SHA"
       - name: Build and verify the signed staging IPA
         env:
           BUILD_NUMBER: ${{ inputs.ios_testflight_build_number }}

@@ -13,7 +13,9 @@ npm test -- --runInBand
 npm run bundle:ios -- --bundle-output /tmp/travelfit.jsbundle --assets-dest /tmp/travelfit-assets
 ```
 
-Pushes to `release/testflight` and `master` build the Release app for an iOS 26 simulator. Xcode embeds a simulator keychain group so Firebase Auth can store demo sessions. XCUITest drives two demo accounts through signup, Apple Health Skip and reconnect, route selection and completion, trip history, relaunch, and account deletion. The CI checkout uses local Firebase emulators and a Health fixture that supplies 1,200 steps on connection, 1,500 after a simulated native step notification reaches JavaScript and 20,000 after the app resumes. The distribution build uses the normal app entry point. Public workflow runs show XCTest counts and screenshots. Private workflow runs can also retain full result bundles and diagnostic attachments.
+Pushes to `release/testflight` and `master` build the Release app for an iOS 26 simulator. Xcode embeds a simulator keychain group so Firebase Auth can store demo sessions. XCUITest drives two demo accounts through onboarding, signup, Apple Health Skip and reconnect, route replacement and completion, landmarks, statistics, goals, notification denial, trip history, password reset requests, relaunch and account deletion. The test also checks the Firebase emulators for leftover accounts and profiles.
+
+The simulator supplies 1,200 steps on connection, 1,500 after a simulated native step notification reaches JavaScript and 20,000 after the app resumes. The Golden Gate walk finishes at 1,918 steps. All 20,000 count toward the daily goal and statistics. Longer virtual routes in Paris and London allow walkers to earn the 5 km and 10 km badges. The distribution build uses the normal app entry point. Public workflow runs show XCTest counts and screenshots. Private workflow runs can also retain full result bundles and diagnostic attachments.
 
 To run that same check directly on a Mac, use Xcode 26 with the iOS 26 simulator runtime, the repository's Node and Ruby versions, Bundler, and Java 21. The default uses the host architecture. For a Rosetta run, set `TRAVELFIT_SIMULATOR_ROSETTA=1` with a universal simulator runtime that exposes an `x86_64` destination in Xcode.
 
@@ -89,7 +91,7 @@ The script can obtain the missing staging plist from the registered iOS app. It 
 
 ### App Store export
 
-Keep staging builds internal. Public distribution requires the production project, a monitored contact and a published policy. The [beta privacy notice](PRIVACY.md) uses TestFlight for feedback. Update both the public notice and `src/config/support.json` with the approved contact and policy URL before the release commit. Confirm the URL is reachable without authentication. The automated check validates their formats only.
+Keep staging builds internal. Public distribution requires the production project, a monitored contact and a published policy. The [beta privacy notice](PRIVACY.md) uses TestFlight for feedback. Before the release commit, add the approved public email to both the notice and `src/config/support.json` and update the policy to cover public distribution. The app links to the copy on the public `master` branch. If the repository becomes private, move the policy to a public host and update the link. Confirm the URL is reachable without authentication. The automated contact check validates formats only.
 
 Verify production rules, authentication providers, deletion and billing history before using the approved production Firebase plist in the ignored `ios/GoogleService-Info.production.plist`. The production project is pinned to `travelfit-app`. With distribution signing available on the Mac, run
 

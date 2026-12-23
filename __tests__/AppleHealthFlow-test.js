@@ -108,6 +108,26 @@ it('reconnects Health without replacing an existing route', async () => {
   expect(mockNavigation.reset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'Main' }] })
 })
 
+it('preserves the saved walk when reconnecting Health cannot read it and allows retry', async () => {
+  const trip = { ...buildCuratedTrip(VIRTUAL_ROUTES[0]), steps: 420, health: false }
+  await setUserSettings(trip, 'walker')
+  AsyncStorage.setItem.mockClear()
+  AsyncStorage.getItem.mockRejectedValueOnce(new Error('Settings read failed'))
+  await press(connectButton())
+
+  expect(AsyncStorage.setItem).not.toHaveBeenCalled()
+  expect(mockNavigation.reset).not.toHaveBeenCalled()
+  expect(mockToast.show).toHaveBeenCalledWith({
+    status: 'error',
+    description: 'Could not save your Health preference. Try again.'
+  })
+  expect(connectButton().props.isDisabled).toBe(false)
+  expect(await getUserSettings('walker')).toEqual(trip)
+  await press(connectButton())
+  expect(await getUserSettings('walker')).toEqual({ ...trip, health: true, healthSetupCompleted: true })
+  expect(mockNavigation.reset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'Main' }] })
+})
+
 it('blocks duplicate actions and discards a native result after an account switch', async () => {
   let finishRequest
   AppleHealthKit.initHealthKit.mockImplementation((_, callback) => { finishRequest = callback })
