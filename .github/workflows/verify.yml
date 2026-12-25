@@ -40,7 +40,9 @@ jobs:
           npm run bundle:ios -- \
             --bundle-output "$RUNNER_TEMP/travelfit-main.jsbundle" \
             --assets-dest "$RUNNER_TEMP/travelfit-assets" \
+            --sourcemap-output "$RUNNER_TEMP/travelfit-main.js.map" \
             --max-workers 2
+          node scripts/verify-ios-bundle.cjs "$RUNNER_TEMP/travelfit-main.js.map"
       - name: Verify Cloud Functions dependencies and syntax
         run: |
           npm ci --prefix functions --engine-strict
