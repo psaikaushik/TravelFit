@@ -52,17 +52,14 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Verify account flows against local Firebase emulators
-        run: |
-          npx --yes firebase-tools@15.37.0 emulators:exec \
-            --project demo-travelfit-audit --only auth,database,functions \
-            'node scripts/verify-firebase.cjs'
+        run: bash scripts/run-firebase-ci.sh app
   ios-simulator:
     if: >-
       github.ref == 'refs/heads/release/testflight' ||
       github.ref == 'refs/heads/master' ||
       (github.ref == 'refs/heads/release/fitness-recovery' && !inputs.ios_device_archive)
-    # Re-running a failed or unassigned job selects a different hosted pool.
-    runs-on: ${{ github.run_attempt != 2 && 'macos-15' || 'macos-15-intel' }}
+    # Use the Intel pool on retries when hosted Apple Silicon capacity is limited.
+    runs-on: ${{ github.run_attempt == 1 && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 105
     env:
       RCT_NO_LAUNCH_PACKAGER: "1"
@@ -165,9 +162,7 @@ jobs:
           FUNCTIONS_DISCOVERY_TIMEOUT: '60'
         run: |
           npm ci --prefix functions --engine-strict
-          npx --yes firebase-tools@15.37.0 emulators:exec \
-            --project demo-travelfit-audit --only auth,database,functions \
-            'bash scripts/run-ios-simulator-e2e.sh test'
+          bash scripts/run-firebase-ci.sh simulator
       - name: Report simulator build diagnostics
         if: always() && github.event.repository.private == true && steps.simulator-build.outcome == 'failure'
         run: |
@@ -265,7 +260,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.ios_device_archive &&
        inputs.ios_testflight_build_number == '' &&
        (github.ref == 'refs/heads/release/fitness-recovery' || github.ref == 'refs/heads/release/testflight'))
-    runs-on: ${{ github.run_attempt != 2 && 'macos-26' || 'macos-26-intel' }}
+    runs-on: ${{ github.run_attempt == 1 && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 65
     env:
       RCT_NO_LAUNCH_PACKAGER: '1'

@@ -29,6 +29,12 @@ function checkBundle({ sources, sourcesContent }) {
     for (const specifier of declaration.specifiers) shapes.add(specifier.exported.name)
   }
   assert.ok(shapes.has('default'), 'SVG icons require a default export')
+  const nativeIcons = getSource('native-base/src/components/primitives/Icon/nbSvg.tsx')
+  const bindings = parse(nativeIcons).find(decl => decl.source?.value === 'react-native-svg')
+  assert.ok(bindings, 'Expected NativeBase to re-export the native icon primitives')
+  for (const { local } of bindings.specifiers) {
+    assert.ok(shapes.has(local.name), 'NativeBase requires ' + local.name)
+  }
   let count = 0
   for (const [index, file] of paths.entries()) {
     if (!file.endsWith('.svg')) continue
